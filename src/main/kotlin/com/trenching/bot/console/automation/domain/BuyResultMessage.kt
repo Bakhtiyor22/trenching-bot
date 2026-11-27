@@ -15,7 +15,6 @@ data class BuySubject(val itemId: String, val mint: String, val boughtAt: Instan
 /** One variation's stored sweep row for the buy, under the variation's [name]. [realizedPnl] is SOL at scale 12. */
 data class BuyVariationResult(
     val name: VariationName,
-    val runId: String?,
     val outcome: String,
     val positionState: PositionState?,
     val realizedPnl: BigDecimal,
@@ -25,7 +24,7 @@ data class BuyVariationResult(
 
 /**
  * The message for a simulated live buy (notification plan Rules 3, 4 and 6): a line for each variation, by its name, whose position closed with a
- * profit or a loss, one line naming the others with their outcome, and links to the buy and to each run. Nothing for a backfilled buy
+ * profit or a loss, one line naming the others with their outcome, and one link to the buy's page, from which each run is a click away. Nothing for a backfilled buy
  * or one where no position closed with a profit or a loss, since then there is nothing to report. A pure function of the stored rows.
  */
 class BuyResultMessage(private val calendar: TradingCalendar) {
@@ -39,7 +38,7 @@ class BuyResultMessage(private val calendar: TradingCalendar) {
         val profits = traded.count { it.realizedPnl.signum() > 0 }
         val lines = traded.map(::tradedLine) + listOfNotNull(idle.takeIf { it.isNotEmpty() }?.let(::idleLine))
         val title = "Buy ${NotificationText.short(buy.mint)} at ${timeFormat.format(buy.boughtAt)}: $profits profit, ${traded.size - profits} loss"
-        return OutboundNotification(key(buy.itemId), NotificationKind.BUY_RESULT, title, lines, links(buy, ordered))
+        return OutboundNotification(key(buy.itemId), NotificationKind.BUY_RESULT, title, lines, listOf(buyPage(buy)))
     }
 
     private fun tradedLine(result: BuyVariationResult): String {
@@ -50,17 +49,14 @@ class BuyResultMessage(private val calendar: TradingCalendar) {
     private fun idleLine(idle: List<BuyVariationResult>): String =
         NO_TRADE + idle.joinToString(", ") { "${it.name.text} ${NotificationText.words(it.outcome)}" }
 
-    private fun links(buy: BuySubject, ordered: List<BuyVariationResult>): List<NotificationLink> {
-        val day = calendar.dayOf(buy.boughtAt).date
-        val buyPage = NotificationLink(BUY_LINK, "/automation/days/$day?item=${buy.itemId}")
-        return listOf(buyPage) + ordered.mapNotNull { result -> result.runId?.let { NotificationLink(result.name.text, "/runs/$it") } }
-    }
+    private fun buyPage(buy: BuySubject): NotificationLink =
+        NotificationLink(BUY_LINK, "/automation/days/${calendar.dayOf(buy.boughtAt).date}?item=${buy.itemId}")
 
     companion object {
         private const val PROFIT = "profit"
         private const val LOSS = "loss"
         private const val NO_TRADE = "No trade: "
-        private const val BUY_LINK = "Buy"
+        private const val BUY_LINK = "Open this buy in the console"
 
         fun key(itemId: String): String = "${NotificationKind.BUY_RESULT.name}|$itemId"
     }

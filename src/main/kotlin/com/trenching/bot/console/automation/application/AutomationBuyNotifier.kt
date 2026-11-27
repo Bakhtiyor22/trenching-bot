@@ -42,7 +42,7 @@ class AutomationBuyNotifier(
             val names = VariationNames.of(planVariations)
             val results = rows.map { row ->
                 val name = checkNotNull(names[row.label]) { "A sweep row names no variation of the plan itemId=${item.id} label=${row.label}" }
-                BuyVariationResult(name, row.runId, row.outcome, row.positionState, row.realizedPnl)
+                BuyVariationResult(name, row.outcome, row.positionState, row.realizedPnl)
             }
             message.of(BuySubject(item.id, item.mint, item.blockTime ?: item.createdAt, item.backfillId), results)
         } catch (e: RuntimeException) {

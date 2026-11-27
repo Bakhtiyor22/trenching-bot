@@ -52,7 +52,7 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
     fun emptyOutbox() = outbox.deleteAllInBatch()
 
     @Test
-    fun `a live buy that becomes simulated with one variation in profit publishes one result with its links, and a repeat publishes nothing`() {
+    fun `a live buy that becomes simulated with one variation in profit publishes one result with a link to the buy, and a repeat publishes nothing`() {
         capturedBuy(1)
         sweepRow(1, "V00", "TAKE_PROFIT", "0.012345678901", PositionState.CLOSED)
         sweepRow(1, "V01", "NO_DIP", "0", null)
@@ -64,7 +64,7 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
         assertEquals("BUY_RESULT|item-1", published.key)
         assertEquals(NotificationKind.BUY_RESULT, published.kind)
         assertEquals(listOf("V00 profit +0.0123 SOL, take profit", "No trade: V01 no dip"), published.lines)
-        assertEquals(listOf("/automation/days/2026-11-02?item=item-1", "/runs/run-V00", "/runs/run-V01"), published.links.map { it.path })
+        assertEquals(listOf("/automation/days/2026-11-02?item=item-1"), published.links.map { it.path })
         assertEquals(AutomationItemState.SIMULATED, items.findOneById("item-1")?.state)
     }
 
@@ -181,8 +181,6 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
         val published = notifications.recording.notifications.single()
         assertEquals(listOf("V00", "V01", "V01.1"), published.lines.map { it.substringBefore(' ') })
         assertTrue(published.title.endsWith("at 2 Nov 20:00: 2 profit, 1 loss"), published.title)
-        assertEquals(listOf("V00", "V01", "V01.1"), published.links.drop(1).map { it.label })
-        assertEquals(listOf("V00", "V01", replacement).map { "/runs/run-$it" }, published.links.drop(1).map { it.path })
     }
 
     @Test

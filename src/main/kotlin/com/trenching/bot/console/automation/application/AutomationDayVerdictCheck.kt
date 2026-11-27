@@ -32,6 +32,7 @@ class AutomationDayVerdictCheck(
 ) {
     private val log = LoggerFactory.getLogger(AutomationDayVerdictCheck::class.java)
     private val calendar = properties.tradingCalendar()
+    private val rule = properties.evaluationRule()
 
     fun publishDecidedDays() {
         try {
@@ -40,7 +41,7 @@ class AutomationDayVerdictCheck(
             val byDay = verdicts(first.date, today.date).groupBy { it.day }.toSortedMap()
             if (byDay.isEmpty()) return
             val names = variations.names(properties.sweepPlan)
-            byDay.forEach { (day, rows) -> DayVerdictMessage.of(day, rows, names)?.let(publisher::publish) }
+            byDay.forEach { (day, rows) -> DayVerdictMessage.of(day, rows, names, rule)?.let(publisher::publish) }
         } catch (e: Exception) {
             LogLine("Unexpected error while checking the trading days for a verdict to publish; the next hourly check tries again.").error(log, e)
         }

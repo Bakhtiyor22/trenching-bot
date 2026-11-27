@@ -11,8 +11,11 @@ internal object NotificationText {
     private const val ELLIPSIS = "…"
 
     /** [amount] (SOL) with its sign, at four decimals, rounded half up on its size; the sign is the stored value's, so a loss too small to show reads `-0.0000`. Display only. */
-    fun signedSol(amount: BigDecimal): String =
-        (if (amount.signum() < 0) "-" else "+") + amount.abs().setScale(AMOUNT_SCALE, RoundingMode.HALF_UP).toPlainString() + " SOL"
+    fun signedSol(amount: BigDecimal): String = signedAmount(amount) + " SOL"
+
+    /** [signedSol] without the unit, for a line that names it once. */
+    fun signedAmount(amount: BigDecimal): String =
+        (if (amount.signum() < 0) "-" else "+") + amount.abs().setScale(AMOUNT_SCALE, RoundingMode.HALF_UP).toPlainString()
 
     /** The first four and last four characters of [address], as the console shows an address. */
     fun short(address: String): String =
