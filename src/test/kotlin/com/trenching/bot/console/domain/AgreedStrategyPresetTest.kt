@@ -2,6 +2,7 @@ package com.trenching.bot.console.domain
 
 import com.trenching.bot.common.MintAddress
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.io.StringReader
 import java.math.BigDecimal
@@ -74,6 +75,7 @@ class AgreedStrategyPresetTest {
             PresetField("minSignalSol", PresetFieldStatus.AGREED, "P3", "CURVE_PAYMENT_FEES_ON_TOP"),
             PresetField("minMarketCapUsd", PresetFieldStatus.AGREED, "P5", null),
             PresetField("priceMeasure", PresetFieldStatus.AGREED, "P4 / Section 5", null),
+            PresetField("referencePoint", PresetFieldStatus.AGREED, "P4", null),
             PresetField("followWalletSells", PresetFieldStatus.AGREED, "Section 6 / Section 8", null),
             PresetField("latencySlots", PresetFieldStatus.ASSUMPTION, null, "REPLAY_LATENCY_ASSUMED"),
             PresetField("horizonSlots", PresetFieldStatus.ENGINE_DEFAULT, null, "RECORDING_BOUND_ONLY"),
@@ -94,6 +96,12 @@ class AgreedStrategyPresetTest {
         assertTrue("**one measure: the post-trade price, in SOL per token**" in section)
         assertTrue("The average fill price of a trade is never used as a trigger." in section)
         assertEquals(PriceMeasure.POST_TRADE, preset.config.priceMeasure)
+    }
+
+    @Test
+    fun `the agreed reference point is the wallet buy, so a slot-close run differs from the agreed preset`() {
+        assertEquals(ReferencePoint.WALLET_BUY, preset.config.referencePoint)
+        assertEquals(PresetField("referencePoint", PresetFieldStatus.AGREED, "P4", null), preset.fields.single { it.field == "referencePoint" })
     }
 
     @Test

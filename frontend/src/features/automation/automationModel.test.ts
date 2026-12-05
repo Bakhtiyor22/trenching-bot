@@ -48,6 +48,7 @@ import {
   parseEvaluationStatus,
   parsePage,
   lamportsToSol,
+  outcomeExplanation,
   outcomeLabel,
   parseMints,
   pendingText,
@@ -344,6 +345,38 @@ describe('variations from the API', () => {
     expect(newVariationName({ variations: legacy as never })).toBe('V16');
   });
 
+  it('names the reference point in a few words, and a variation stored without one reads as at the buy', () => {
+    const slotClose = { ...MOCK_AGREED_CONFIG, referencePoint: 'BUY_SLOT_CLOSE' as const };
+    expect(variationText({ differsFromAgreed: ['referencePoint'], config: slotClose })).toBe(
+      "P0 at Decu's slot end",
+    );
+    expect(settingsOfProperties(['referencePoint'])).toEqual(['referencePoint']);
+    const older = { ...MOCK_AGREED_CONFIG, referencePoint: undefined };
+    expect(propertiesText(['referencePoint'], older)).toBe("P0 after Decu's buy");
+    expect(formValuesFrom(older, null).referencePoint).toBe('WALLET_BUY');
+  });
+
+  it('lists a changed reference point, and refuses the end of the slot without post-trade prices', () => {
+    const values = formValuesFrom(v('V04').config, null);
+    const slotClose = { ...values, referencePoint: 'BUY_SLOT_CLOSE' as const };
+    expect(settingChanges(slotClose, v('V04').config)).toEqual([
+      {
+        field: 'referencePoint',
+        label: 'Reference point',
+        from: "Right after Decu's buy",
+        to: "End of Decu's slot",
+      },
+    ]);
+    const { limits } = configDefaults;
+    expect(validateVariationForm(slotClose, limits, '1.5')).toEqual({});
+    expect(
+      validateVariationForm({ ...slotClose, priceMeasure: 'TRADE_AVERAGE' }, limits, '1.5')
+        .referencePoint,
+    ).toBe('Needs the price measure "Price after each trade (spec)".');
+    expect(variationConfigRequest(slotClose).referencePoint).toBe('BUY_SLOT_CLOSE');
+    expect(editFieldReasons({ 'config.referencePoint': 'bad' })).toEqual({ referencePoint: 'bad' });
+  });
+
   it('lists each changed setting with both values', () => {
     const values = { ...formValuesFrom(v('V04').config, null), stopLossPercent: '50' };
     expect(settingChanges(values, v('V04').config)).toEqual([
@@ -379,7 +412,8 @@ describe('variations from the API', () => {
       stopLossPercent: '40',
       minSignalSol: '1.9',
     });
-    expect(Object.keys(body)).toHaveLength(16);
+    expect(Object.keys(body)).toHaveLength(17);
+    expect(body.referencePoint).toBe('WALLET_BUY');
   });
 
   it('places a refused field on the input that shows it', () => {
@@ -426,6 +460,12 @@ describe('outcomes', () => {
     expect(outcomeLabel('SIGNAL_BELOW_MIN_SIZE')).toBe('Buy too small · not a signal');
     expect(outcomeLabel('HORIZON_REACHED')).toBe('Still open at the end');
     expect(outcomeLabel('SOMETHING_NEW')).toBe('something new');
+    // A list row has no reference point at hand, so an unknown reference names both causes.
+    expect(outcomeExplanation('REFERENCE_UNAVAILABLE')).toMatch(
+      /^Decu's buy is not in the recorded market or, when P0 is read at the end of his slot,/,
+    );
+    expect(outcomeExplanation('NO_DIP')).toMatch(/^No dip:/);
+    expect(outcomeExplanation('SOMETHING_NEW')).toBe('something new');
   });
 });
 

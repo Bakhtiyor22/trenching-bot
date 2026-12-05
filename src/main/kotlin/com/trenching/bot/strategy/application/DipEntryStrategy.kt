@@ -6,6 +6,7 @@ import com.trenching.bot.marketdata.MarketDataSource
 import com.trenching.bot.marketdata.ReferenceRates
 import com.trenching.bot.marketdata.domain.MarketObservation
 import com.trenching.bot.marketdata.domain.ObservationEligibility
+import com.trenching.bot.marketdata.domain.SlotTradeChain
 import com.trenching.bot.protocol.pumpfun.PumpFunLayout
 import com.trenching.bot.strategy.domain.*
 import com.trenching.bot.walletactivity.domain.TradeSide
@@ -22,8 +23,12 @@ import java.math.BigInteger
  * wallet in the watched slots, from the buy's own through the trigger's, ends the cycle with no entry; inside a slot it is
  * read before any trigger, since the order of a slot's trades is not known.
  *
- * The buy's size and its post-trade reference are both read from the buy's own market observation; the size is checked after
- * the reference is found and before the market cap (`docs/adr/20261102-fee-inclusive-signal-size.md`).
+ * The buy's size is read from the buy's own market observation, and so is its post-trade reference under
+ * [ReferencePoint.WALLET_BUY]; the size is checked after the reference is found and before the market cap
+ * (`docs/adr/20261102-fee-inclusive-signal-size.md`). Under [ReferencePoint.BUY_SLOT_CLOSE] the reference is the last trade of
+ * the buy's slot, proven by its reserve chain, and the cycle ends REFERENCE_UNAVAILABLE when the slot proves none; the minimum
+ * market cap is then judged at that price. The watch is unchanged: no trade of the buy's slot triggers, and a wallet sell in it
+ * still ends the cycle.
  */
 class DipEntryStrategy {
     fun plan(
@@ -55,7 +60,10 @@ class DipEntryStrategy {
         val observedBuy = if (config.priceMeasure == PriceMeasure.POST_TRADE || minimumSignal != null) buyObservation(buy, source, config) else null
         val referenceObservation = when (config.priceMeasure) {
             PriceMeasure.TRADE_AVERAGE -> null
-            PriceMeasure.POST_TRADE -> observedBuy
+            PriceMeasure.POST_TRADE -> when (config.referencePoint) {
+                ReferencePoint.WALLET_BUY -> observedBuy
+                ReferencePoint.BUY_SLOT_CLOSE -> observedBuy?.let { slotClose(buy, source, config) }
+            }
         }
         val signalLamports = minimumSignal?.let { observedBuy?.let(::signalLamports) }
         val signalRefusal = signalRefusal(minimumSignal, signalLamports)
@@ -83,6 +91,15 @@ class DipEntryStrategy {
      */
     private fun buyObservation(buy: WalletTradeObserved, source: MarketDataSource, config: SimulationConfig): MarketObservation? =
         source.observations(buy.pair, buy.slot, buy.slot).filter { WalletObservations.recordsBuy(it, buy) }.singleOrNull()
+            ?.takeIf { ObservationEligibility.issue(it, config.maxAgeSlots) == null }
+
+    /**
+     * The last trade of the buy's slot, when the slot's trades form one reserve chain ([SlotTradeChain]) and that trade is an
+     * eligible price; otherwise none, and the buy's own price is no substitute. The buy's own observation, found and eligible
+     * before this is asked, is part of the chain, since the chain holds every observation of the slot.
+     */
+    private fun slotClose(buy: WalletTradeObserved, source: MarketDataSource, config: SimulationConfig): MarketObservation? =
+        SlotTradeChain.order(source.observations(buy.pair, buy.slot, buy.slot))?.last()
             ?.takeIf { ObservationEligibility.issue(it, config.maxAgeSlots) == null }
 
     /** Spec P3 on the buy's recorded trade; an observation recorded without its trade cannot size the buy. */

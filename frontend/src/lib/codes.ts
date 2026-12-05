@@ -161,6 +161,8 @@ export const SIGNAL_SIZE_NEEDS_TRADES = 'SIGNAL_SIZE_NEEDS_TRADES';
 export const RPC_CREDITS_EXHAUSTED = 'RPC_CREDITS_EXHAUSTED';
 /** Dataset delete refusal (409): runs read the dataset from the catalog instead of a copy. */
 export const DATASET_IN_USE = 'DATASET_IN_USE';
+/** Cycle outcome: no reference price P0 could be read, so the token was never watched for a dip. */
+export const REFERENCE_UNAVAILABLE = 'REFERENCE_UNAVAILABLE';
 
 /** The minimum recording a DECIDED capture keeps after Decu's buy when a recommendation carries no number. */
 export const DEFAULT_MINIMUM_RECORDING_SECONDS = 240;

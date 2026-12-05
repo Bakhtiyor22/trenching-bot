@@ -2,6 +2,7 @@ package com.trenching.bot.console.automation.infrastructure.persistence
 
 import com.trenching.bot.console.automation.domain.VariationState
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -66,6 +67,7 @@ class AutomationVariationEntity(
     @Column(name = "hard_exit_start_ms", updatable = false) val hardExitStartMs: Long?,
     @Enumerated(EnumType.STRING) @Column(name = "price_measure", nullable = false, updatable = false, length = 16) val priceMeasure: PriceMeasure,
     @Column(name = "follow_wallet_sells", nullable = false, updatable = false) val followWalletSells: Boolean,
+    @Enumerated(EnumType.STRING) @Column(name = "reference_point", updatable = false, length = 16) val referencePoint: ReferencePoint?,
 ) : Persistable<String> {
     @Version
     @Column(name = "version", nullable = false)

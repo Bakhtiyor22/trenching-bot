@@ -66,6 +66,9 @@ class ReplayRunner(
 
     companion object {
         /**
+         * dip-paper-v7: dip-paper-v6 with the optional slot-close reference point (referencePoint = BUY_SLOT_CLOSE: the reference is the
+         * curve price after the last trade of the wallet's buy slot, proven by the reserve chain); without it its outcomes equal
+         * dip-paper-v6's.
          * dip-paper-v6: dip-paper-v5 with the optional minimum signal size (spec P3, fee inclusive), checked at the wallet's buy
          * before the minimum market cap; without it its outcomes equal dip-paper-v5's.
          * dip-paper-v5: dip-paper-v4 with the optional post-trade price measure (spec Section 5: the reference is the price after
@@ -75,7 +78,7 @@ class ReplayRunner(
          * dip-paper-v3 checked the minimum market cap at the wallet's buy (strictly above) instead of at the dip; dip-paper-v2 was
          * dip-paper-v1's triggers with bonding-curve execution on schema v3 datasets.
          */
-        const val ENGINE_VERSION = "dip-paper-v6"
+        const val ENGINE_VERSION = "dip-paper-v7"
 
         /** Fills trade against the fill trade's post-trade curve, outputs rounded down and fees rounded up. */
         private const val CURVE_RULE = "curve-post-trade-floor-fees-ceil"
@@ -104,6 +107,7 @@ class ReplayRunner(
             config.priceMeasure.takeUnless { it == PriceMeasure.TRADE_AVERAGE }?.let { "priceMeasure=${it.name}" },
             "followWalletSells=true".takeIf { config.followWalletSells },
             config.minSignalSol?.let { "minSignalSol=${it.toPlainString()}" },
+            config.referencePoint.takeUnless { it == ReferencePoint.WALLET_BUY }?.let { "referencePoint=${it.name}" },
         )
 
         /** The checksum a report of [scenarios] carries: every decision, price and provenance id, in scenario order. */

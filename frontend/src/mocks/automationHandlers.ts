@@ -132,6 +132,7 @@ function configOf(request: VariationConfigRequest, base: Config): Config {
     priceMeasure: request.priceMeasure ?? 'TRADE_AVERAGE',
     followWalletSells: request.followWalletSells ?? false,
     minSignalSol: request.minSignalSol ?? null,
+    referencePoint: request.referencePoint ?? 'WALLET_BUY',
   };
   for (const [bpsField, percentField] of LEVEL_PAIRS) {
     const percent = request[percentField];

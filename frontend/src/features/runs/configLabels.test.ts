@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { walletSellRunDetail } from '../../mocks/fixtures';
-import { clockLabel, formatSettingValue, horizonLabel, RUN_INPUTS } from './configLabels';
+import { slotCloseRunDetail, walletSellRunDetail } from '../../mocks/fixtures';
+import { runPreset } from '../../mocks/setupHandlers';
+import {
+  clockLabel,
+  formatSettingValue,
+  horizonLabel,
+  referencePointDiffersFromAgreed,
+  referencePointLabel,
+  RUN_INPUTS,
+} from './configLabels';
 
 describe('horizon label', () => {
   it('converts slots to time at the recorded pace, else at the nominal one and says so', () => {
@@ -52,5 +60,32 @@ describe('price measure and sell rule labels', () => {
     );
     expect(inputs['Price measure']).toBe('Post-trade price');
     expect(inputs["Follow Decu's sells"]).toBe('On');
+  });
+});
+
+describe('reference point labels', () => {
+  it("names each reference point, and a config without one reads as Decu's buy", () => {
+    expect(formatSettingValue('referencePoint', 'WALLET_BUY')).toBe("Right after Decu's buy");
+    expect(formatSettingValue('referencePoint', 'BUY_SLOT_CLOSE')).toBe("End of Decu's slot");
+    expect(referencePointLabel({})).toBe("Right after Decu's buy");
+  });
+
+  it('lists it in the run inputs', () => {
+    const inputs = (detail: typeof walletSellRunDetail) =>
+      Object.fromEntries(RUN_INPUTS.map(({ label, value }) => [label, value(detail)]));
+    expect(inputs(walletSellRunDetail)['Reference point']).toBe("Right after Decu's buy");
+    expect(inputs(slotCloseRunDetail)['Reference point']).toBe("End of Decu's slot");
+  });
+
+  it('differs from agreed only against a preset that lists it as agreed', () => {
+    expect(referencePointDiffersFromAgreed(slotCloseRunDetail.config, runPreset)).toBe(true);
+    expect(referencePointDiffersFromAgreed(walletSellRunDetail.config, runPreset)).toBe(false);
+    expect(referencePointDiffersFromAgreed({}, runPreset)).toBe(false);
+    expect(referencePointDiffersFromAgreed(slotCloseRunDetail.config, undefined)).toBe(false);
+    const unlisted = {
+      ...runPreset,
+      fields: runPreset.fields.filter((f) => f.field !== 'referencePoint'),
+    };
+    expect(referencePointDiffersFromAgreed(slotCloseRunDetail.config, unlisted)).toBe(false);
   });
 });

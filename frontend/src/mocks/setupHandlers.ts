@@ -49,6 +49,7 @@ export const runPreset: RunPreset = {
     { field: 'minMarketCapUsd', status: 'AGREED', specRef: 'P5', noteCode: null },
     { field: 'minSignalSol', status: 'AGREED', specRef: 'P3', noteCode: null },
     { field: 'priceMeasure', status: 'AGREED', specRef: 'P4 / Section 5', noteCode: null },
+    { field: 'referencePoint', status: 'AGREED', specRef: 'P4', noteCode: null },
     {
       field: 'followWalletSells',
       status: 'AGREED',

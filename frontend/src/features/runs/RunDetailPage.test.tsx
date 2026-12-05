@@ -13,6 +13,7 @@ import {
   SAMPLE_PNL,
   SAMPLE_RUN_ID,
   SAMPLE_TOTAL_PNL,
+  SLOT_CLOSE_RUN_ID,
   SOL_MINT,
   STOP_LOSS_MINT,
   STOP_LOSS_EXIT_PRICE,
@@ -559,6 +560,34 @@ describe('RunDetailPage', () => {
     expect(
       await screen.findByText(/Dataset deleted — this run keeps its own copy/),
     ).toBeInTheDocument();
+  });
+
+  it("shows a slot-close run's reference point as differing from agreed, and names its P0 so", async () => {
+    const { user } = renderRun(SLOT_CLOSE_RUN_ID);
+    expect(await screen.findAllByText("Reference price (end of Decu's slot) (SOL)")).toHaveLength(
+      4,
+    );
+    const row = screen.getByRole('row', { name: /^Reference point/ });
+    expect(row).toHaveTextContent("End of Decu's slot");
+    await waitFor(() => expect(row).toHaveTextContent('differs from agreed'));
+    // P0's observation is the slot's last trade, not Decu's buy.
+    expect(screen.getAllByText("Last trade in Decu's slot").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Decu's buy")).not.toBeInTheDocument();
+    // An unknown reference also has the slot's last trade as a cause, on the card and in the orders.
+    const slotCause =
+      /or the last trade in his slot could not be proven or used, so the reference is unknown\./;
+    expect(screen.getByText(slotCause)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Orders & fills' }));
+    expect(await within(screen.getByRole('tabpanel')).findByText(slotCause)).toBeInTheDocument();
+  });
+
+  it("shows the agreed reference point, Decu's buy, unmarked", async () => {
+    const { queryClient } = renderRun(WALLET_SELL_RUN_ID);
+    await screen.findAllByRole('article');
+    await waitFor(() => expect(queryClient.getQueryData(['run-preset'])).toBeDefined());
+    const row = screen.getByRole('row', { name: /^Reference point/ });
+    expect(row).toHaveTextContent("Right after Decu's buy");
+    expect(row).not.toHaveTextContent('differs from agreed');
   });
 
   it("labels Decu's sells in the orders and positions of a post-trade run", async () => {

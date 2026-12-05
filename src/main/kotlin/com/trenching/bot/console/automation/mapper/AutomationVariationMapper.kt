@@ -6,6 +6,7 @@ import com.trenching.bot.console.automation.domain.SweepPlan
 import com.trenching.bot.console.automation.domain.Variation
 import com.trenching.bot.console.automation.domain.AutomationIds
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationEntity
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import org.springframework.stereotype.Component
 
@@ -28,6 +29,7 @@ class AutomationVariationMapper {
         strategyVersion = entity.strategyVersion, quoteMint = MintAddress.of(entity.quoteMint), dipWindowMs = entity.dipWindowMs,
         maxHoldMs = entity.maxHoldMs, hardExitStartMs = entity.hardExitStartMs, priceMeasure = entity.priceMeasure,
         followWalletSells = entity.followWalletSells, minSignalSol = entity.minSignalSol,
+        referencePoint = entity.referencePoint ?: ReferencePoint.WALLET_BUY,
     )
 
     /** The plan of [variations], in the order given. */
@@ -48,6 +50,7 @@ class AutomationVariationMapper {
             dipBps = config.dipBps, takeProfitBps = config.takeProfitBps, stopLossBps = config.stopLossBps,
             quoteMint = config.quoteMint.value, dipWindowMs = config.dipWindowMs, maxHoldMs = config.maxHoldMs,
             hardExitStartMs = config.hardExitStartMs, priceMeasure = config.priceMeasure, followWalletSells = config.followWalletSells,
+            referencePoint = config.referencePoint,
         )
     }
 }

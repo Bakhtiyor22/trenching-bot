@@ -2,6 +2,7 @@ package com.trenching.bot.strategy
 
 import com.trenching.bot.common.MintAddress
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.math.BigDecimal
 import kotlin.test.assertEquals
@@ -16,10 +17,11 @@ class SimulationConfigTest {
         minMarketCapUsd: String = "10000", horizonSlots: Long = 4500, latencySlots: Long = 1, transactionCostSol: String = "0.001",
         dipWindowMs: Long? = null, maxHoldMs: Long? = null, hardExitStartMs: Long? = null,
         priceMeasure: PriceMeasure = PriceMeasure.TRADE_AVERAGE, followWalletSells: Boolean = false, minSignalSol: String? = null,
+        referencePoint: ReferencePoint = ReferencePoint.WALLET_BUY,
     ) = SimulationConfig.of(BigDecimal(notional), maxAgeSlots, dipBps, takeProfitBps, stopLossBps, BigDecimal(minMarketCapUsd),
         horizonSlots, latencySlots, BigDecimal(transactionCostSol), dipWindowMs = dipWindowMs, maxHoldMs = maxHoldMs,
         hardExitStartMs = hardExitStartMs, priceMeasure = priceMeasure, followWalletSells = followWalletSells,
-        minSignalSol = minSignalSol?.let(::BigDecimal))
+        minSignalSol = minSignalSol?.let(::BigDecimal), referencePoint = referencePoint)
 
     @Test
     fun `the default is the user's dip strategy with one slot of latency and a 0,001 SOL transaction cost`() {
@@ -39,6 +41,7 @@ class SimulationConfigTest {
         assertEquals(PriceMeasure.TRADE_AVERAGE, mvp.priceMeasure)
         assertFalse(mvp.followWalletSells)
         assertNull(mvp.minSignalSol)
+        assertEquals(ReferencePoint.WALLET_BUY, mvp.referencePoint)
     }
 
     @Test
@@ -50,6 +53,20 @@ class SimulationConfigTest {
         assertEquals("1.900000000000", agreed.minSignalSol?.toPlainString())
         assertEquals(SimulationConfig.mvp().maxAgeSlots, agreed.maxAgeSlots)
         assertEquals(MintAddress.WRAPPED_SOL, agreed.quoteMint)
+        assertEquals(ReferencePoint.WALLET_BUY, agreed.referencePoint)
+    }
+
+    @Test
+    fun `the reference point is the wallet's buy unless set, and the slot close needs post-trade prices`() {
+        assertEquals(ReferencePoint.WALLET_BUY, config().referencePoint)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE,
+            config(priceMeasure = PriceMeasure.POST_TRADE, referencePoint = ReferencePoint.BUY_SLOT_CLOSE).referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, config(priceMeasure = PriceMeasure.TRADE_AVERAGE).referencePoint)
+
+        val refusal = assertFailsWith<IllegalArgumentException> {
+            config(priceMeasure = PriceMeasure.TRADE_AVERAGE, referencePoint = ReferencePoint.BUY_SLOT_CLOSE)
+        }
+        assertEquals(listOf(true, true), listOf("referencePoint" in refusal.message.orEmpty(), "priceMeasure" in refusal.message.orEmpty()))
     }
 
     @Test

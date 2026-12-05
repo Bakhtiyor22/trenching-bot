@@ -9,6 +9,7 @@ import com.trenching.bot.console.domain.ConfigValidation
 import com.trenching.bot.console.domain.NumberRange
 import com.trenching.bot.console.domain.SimulationConfigLimits
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.math.BigDecimal
 import kotlin.test.assertEquals
@@ -256,6 +257,41 @@ class ConsoleConfigRequestTest {
     }
 
     @Test
+    fun `the reference point is read from its name, and absent or null is the wallet buy`() {
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, config("""{"priceMeasure":"POST_TRADE","referencePoint":"BUY_SLOT_CLOSE"}""").referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, config("""{"referencePoint":"WALLET_BUY"}""").referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, config("""{"referencePoint":null}""").referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, config("{}").referencePoint)
+        assertEquals(SimulationConfig.mvp(), config("""{"referencePoint":null}"""))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\"buy_slot_close\"", "\"SLOT_CLOSE\"", "\"\"", "1", "true"])
+    fun `a reference point that is not one of its names is rejected on its field only`(value: String) {
+        assertEquals(mapOf("referencePoint" to "must be one of WALLET_BUY, BUY_SLOT_CLOSE"), fields("""{"referencePoint":$value}"""))
+    }
+
+    @Test
+    fun `the slot-close reference with a price measure other than post-trade is rejected on its field before a configuration is built`() {
+        val expected = mapOf("referencePoint" to "BUY_SLOT_CLOSE needs priceMeasure POST_TRADE")
+
+        assertEquals(expected, fields("""{"referencePoint":"BUY_SLOT_CLOSE"}"""))
+        assertEquals(expected, fields("""{"priceMeasure":"TRADE_AVERAGE","referencePoint":"BUY_SLOT_CLOSE"}"""))
+        assertEquals(ConfigErrorCode.CONFIG_INVALID, invalid("""{"referencePoint":"BUY_SLOT_CLOSE"}""").code)
+    }
+
+    @Test
+    fun `an invalid price measure and an invalid reference point are each reported`() {
+        assertEquals(setOf("referencePoint", "priceMeasure"), fields("""{"priceMeasure":"x","referencePoint":"x"}""").keys)
+        assertEquals(setOf("priceMeasure"), fields("""{"priceMeasure":"x","referencePoint":"BUY_SLOT_CLOSE"}""").keys)
+    }
+
+    @Test
+    fun `the reference points offered are every reference point the strategy has`() {
+        assertEquals(ReferencePoint.entries, SimulationConfigLimits.CURRENT.referencePoint)
+    }
+
+    @Test
     fun `the minimum signal size is a decimal string of whole lamports, and absent or null applies none`() {
         assertEquals("1.900000000000", config("""{"minSignalSol":"1.9"}""").minSignalSol?.toPlainString())
         assertEquals("0.000000001000", config("""{"minSignalSol":"0.000000001"}""").minSignalSol?.toPlainString())
@@ -372,6 +408,23 @@ class ConsoleConfigRequestTest {
         fields.putAll(extra)
         without.forEach(fields::remove)
         return fields.entries.joinToString(",", "{", "}") { "\"${it.key}\":${it.value}" }
+    }
+
+    @Test
+    fun `the complete mode takes an absent reference point as the wallet buy, accepts the slot close and rejects it with another price measure`() {
+        assertEquals(ReferencePoint.WALLET_BUY, assertIs<ConfigValidation.Valid>(complete(completeBody())).config.referencePoint)
+        val slotClose = completeBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, assertIs<ConfigValidation.Valid>(complete(slotClose)).config.referencePoint)
+        val average = completeBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\"", "priceMeasure" to "\"TRADE_AVERAGE\""))
+        assertEquals(setOf("referencePoint"), completeFields(average).keys)
+    }
+
+    @Test
+    fun `the complete mode reports a missing price measure alone when the slot close is sent, without a combination error from the default`() {
+        val body = completeBody("priceMeasure", extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))
+
+        assertEquals(setOf("priceMeasure"), completeFields(body).keys)
+        assertEquals(setOf("referencePoint"), fields("""{"referencePoint":"BUY_SLOT_CLOSE"}""").keys)
     }
 
     @Test

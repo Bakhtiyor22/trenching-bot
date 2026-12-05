@@ -2,6 +2,7 @@ package com.trenching.bot.console.domain
 
 import com.trenching.bot.common.DecimalPolicy
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfigBounds
 import java.math.BigDecimal
 
@@ -20,7 +21,7 @@ data class DecimalRange(val min: BigDecimal, val max: BigDecimal) {
  * [notionalScale] decimals (whole lamports) and [notionalPrecision] digits at that scale; a transaction cost is
  * rounded to [transactionCostScale] decimals. The timed clocks are optional; their ranges, in milliseconds, bound a value
  * only when it is set. [priceMeasure] is every measure a run may use. A minimum signal size has at most [minSignalSolScale]
- * decimals (whole lamports) and is optional.
+ * decimals (whole lamports) and is optional. [referencePoint] is every reference point a run may use.
  */
 data class SimulationConfigLimits(
     val notionalScale: Int,
@@ -40,6 +41,7 @@ data class SimulationConfigLimits(
     val priceMeasure: List<PriceMeasure>,
     val minSignalSolScale: Int,
     val minSignalSol: DecimalRange,
+    val referencePoint: List<ReferencePoint>,
 ) {
     companion object {
         private val LEVELS = range(SimulationConfigBounds.LEVEL_BASIS_POINTS)
@@ -62,6 +64,7 @@ data class SimulationConfigLimits(
             priceMeasure = PriceMeasure.entries,
             minSignalSolScale = SimulationConfigBounds.MIN_SIGNAL_DECIMALS,
             minSignalSol = DecimalRange(SimulationConfigBounds.MIN_SIGNAL_SOL.start, SimulationConfigBounds.MIN_SIGNAL_SOL.endInclusive),
+            referencePoint = ReferencePoint.entries,
         )
 
         private fun range(values: IntRange) = NumberRange(values.first.toLong(), values.last.toLong())

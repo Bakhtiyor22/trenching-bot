@@ -22,6 +22,7 @@ import com.trenching.bot.console.automation.domain.VariationUnchangedException
 import com.trenching.bot.console.automation.domain.VariationState
 import com.trenching.bot.console.capture.MutableClock
 import com.trenching.bot.console.domain.ConfigErrorCode
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.math.BigDecimal
 import java.time.Instant
@@ -189,6 +190,40 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         service().start()
 
         assertNull(variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.replacedByLabel)
+    }
+
+    @Test
+    fun `an edit that sets the slot-close reference creates the next revision with it and leaves the archived row as it was`() {
+        val result = service().edit("V04", edit("req-1", editBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))))
+
+        val created = result.variation
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, created.variation.config.referencePoint)
+        assertEquals(listOf("stopLossBps", "referencePoint"), created.changedFromReplaced)
+        assertEquals(listOf("takeProfitBps", "stopLossBps", "referencePoint"), created.differsFromAgreed)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, variationRows.findOneByPlanIdAndLabel(plan.id, "V04")?.referencePoint)
+    }
+
+    @Test
+    fun `an edit that sends no reference point sets the wallet buy, so an edit of a slot-close variation changes it back and says so`() {
+        service().edit("V04", edit("req-1", editBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))))
+
+        val back = service().edit("V04.1", edit("req-2", editBody("81", "50"))).variation
+
+        assertEquals(ReferencePoint.WALLET_BUY, back.variation.config.referencePoint)
+        assertEquals(listOf("takeProfitBps", "referencePoint"), back.changedFromReplaced)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.referencePoint)
+    }
+
+    @Test
+    fun `an edit that sets the slot-close reference with the average trade price is refused on its field and stores nothing`() {
+        val before = rows()
+        val body = editBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\"", "priceMeasure" to "\"TRADE_AVERAGE\""))
+
+        val refused = assertFailsWith<InvalidVariationConfigException> { service().edit("V04", edit("req-1", body)) }
+
+        assertEquals(setOf("referencePoint"), refused.fields.keys)
+        assertEquals(before, rows())
     }
 
     @Test

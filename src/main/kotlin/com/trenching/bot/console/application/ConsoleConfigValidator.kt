@@ -10,6 +10,7 @@ import com.trenching.bot.console.domain.PercentConversion
 import com.trenching.bot.console.domain.PercentToBps
 import com.trenching.bot.console.domain.SimulationConfigLimits
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.math.BigDecimal
 import org.springframework.stereotype.Component
@@ -23,7 +24,8 @@ import tools.jackson.databind.JsonNode
  * signal size is optional: absent, it applies no minimum, which is the `mvp()` value.
  *
  * [validateVariation] is the same check for a stored variation, which has no defaults (editable-variations plan Key Decision 6):
- * every field must be sent, so none silently takes its `mvp()` value. A level may be sent as either of its two forms, an unset
+ * every field must be sent, so none silently takes its `mvp()` value, except [REFERENCE_POINT]: a newer opt-in rule whose absence
+ * means the agreed `WALLET_BUY`, as on a run, so older clients and stored variations keep working. A level may be sent as either of its two forms, an unset
  * timed clock must be sent as an explicit null, and the minimum signal size must be set and at or above the capture filter's.
  */
 @Component
@@ -61,6 +63,8 @@ class ConsoleConfigValidator {
         requirePair(HARD_EXIT_START_MS, hardExitStartMs, MAX_HOLD_MS, request.maxHoldMs, errors)
         val priceMeasure = priceMeasure(request.priceMeasure, defaults.priceMeasure, errors)
         val followWalletSells = boolean(FOLLOW_WALLET_SELLS, request.followWalletSells, defaults.followWalletSells, errors)
+        val referencePoint = referencePoint(request.referencePoint, defaults.referencePoint, errors)
+        if (minSignalSolFloor == null || !isAbsent(request.priceMeasure)) requireSlotCloseOnPostTrade(referencePoint, priceMeasure, errors)
         val minSignalSol = minSignal(request.minSignalSol, errors)
         if (minSignalSolFloor != null) {
             requireEveryField(request, errors)
@@ -71,7 +75,7 @@ class ConsoleConfigValidator {
         return ConfigValidation.Valid(SimulationConfig.of(notional, maxAgeSlots, dipBps, takeProfitBps, stopLossBps, minMarketCapUsd,
             horizonSlots, latencySlots, transactionCostSol, quoteMint = quoteMint, dipWindowMs = dipWindowMs, maxHoldMs = maxHoldMs,
             hardExitStartMs = hardExitStartMs, priceMeasure = priceMeasure, followWalletSells = followWalletSells,
-            minSignalSol = minSignalSol))
+            minSignalSol = minSignalSol, referencePoint = referencePoint))
     }
 
     /** A field that is absent, or null where null is no value, is reported unless it already has a reason; a level is missing when neither of its forms is sent. */
@@ -226,6 +230,28 @@ class ConsoleConfigValidator {
         return measure
     }
 
+    private fun referencePoint(node: JsonNode?, default: ReferencePoint, errors: MutableMap<String, String>): ReferencePoint {
+        if (isAbsent(node)) return default
+        val name = node?.takeIf { it.isString }?.stringValue()
+        val point = limits.referencePoint.firstOrNull { it.name == name }
+        if (point == null) {
+            errors[REFERENCE_POINT] = "must be one of ${limits.referencePoint.joinToString()}"
+            return default
+        }
+        return point
+    }
+
+    /**
+     * Reported on the reference point, before [SimulationConfig.of] refuses it. A price measure that is itself invalid is already
+     * reported, and one a variation left out is reported as missing, so neither is judged by the default taken in its place.
+     */
+    private fun requireSlotCloseOnPostTrade(referencePoint: ReferencePoint, priceMeasure: PriceMeasure, errors: MutableMap<String, String>) {
+        if (PRICE_MEASURE in errors || REFERENCE_POINT in errors) return
+        if (referencePoint == ReferencePoint.BUY_SLOT_CLOSE && priceMeasure != PriceMeasure.POST_TRADE) {
+            errors[REFERENCE_POINT] = "$referencePoint needs $PRICE_MEASURE ${PriceMeasure.POST_TRADE}"
+        }
+    }
+
     private fun boolean(field: String, node: JsonNode?, default: Boolean, errors: MutableMap<String, String>): Boolean {
         if (isAbsent(node)) return default
         val value = node?.takeIf { it.isBoolean }?.booleanValue()
@@ -261,6 +287,7 @@ class ConsoleConfigValidator {
         const val PRICE_MEASURE = "priceMeasure"
         const val FOLLOW_WALLET_SELLS = "followWalletSells"
         const val MIN_SIGNAL_SOL = "minSignalSol"
+        const val REFERENCE_POINT = "referencePoint"
         const val DECIMAL_FORMAT_MESSAGE = "must be a plain decimal string such as \"100\" or \"0.5\""
         const val UNKNOWN_FIELD_MESSAGE = "is not a configuration field"
         const val REQUIRED_MESSAGE = "is required"

@@ -23,6 +23,7 @@ import {
   useRunObservations,
   useRunOrders,
   useRunPositions,
+  useRunPreset,
   useRunUsdt,
   useSolUsdtPrice,
 } from '../../api/queries';
@@ -30,6 +31,7 @@ import type {
   Config,
   ObservedChartMarker,
   PaperChartFill,
+  ReferencePoint,
   RunDetail,
   RunEvent,
   RunUsdtView,
@@ -65,12 +67,15 @@ import {
   bpsLabel,
   formatSettingValue,
   minSignalLabel,
+  referencePointDiffersFromAgreed,
+  referencePointLabel,
   storageLabel,
   horizonLabel,
   latencyLabel,
   transactionCostLabel,
 } from './configLabels';
 import { CycleList, CycleStory, OutcomeBar, RunLanes } from './RunInspector';
+import { referencePointOf } from './runForm';
 import { ScenarioCard } from './ScenarioCard';
 
 const RECORD_TABS = ['events', 'observations', 'orders', 'positions'] as const;
@@ -84,6 +89,24 @@ const CYCLE_VIEW_PARAMS = ['from', 'to', 'action', 'fill'];
 
 function parseRecordTab(value: string | null): RecordTab {
   return RECORD_TABS.find((tab) => tab === value) ?? DEFAULT_RECORD_TAB;
+}
+
+/** The run's reference point, marked when it is not the agreed strategy's. */
+function ReferencePointValue({ config }: { config: Config }) {
+  const preset = useRunPreset();
+  const differs = referencePointDiffersFromAgreed(config, preset.data);
+  return (
+    <Group gap="xs" wrap="wrap">
+      <Text span size="sm" fw={differs ? 600 : undefined}>
+        {referencePointLabel(config)}
+      </Text>
+      {differs && (
+        <Text span size="xs" c="dimmed">
+          differs from agreed
+        </Text>
+      )}
+    </Group>
+  );
 }
 
 function RunHeader({ detail }: { detail: RunDetail }) {
@@ -127,6 +150,7 @@ function RunHeader({ detail }: { detail: RunDetail }) {
             ['Take profit', bpsLabel(config.takeProfitBps, config.takeProfitPercent)],
             ['Stop loss', bpsLabel(config.stopLossBps, config.stopLossPercent)],
             ['Price measure', formatSettingValue('priceMeasure', config.priceMeasure)],
+            ['Reference point', <ReferencePointValue key="rp" config={config} />],
             [
               "Follow Decu's sells",
               formatSettingValue('followWalletSells', config.followWalletSells),
@@ -328,6 +352,7 @@ function byFirstBuy(scenarios: Scenario[]): Scenario[] {
 
 function RecordTabs({
   runId,
+  referencePoint,
   usdt,
   tab,
   onTabChange,
@@ -336,6 +361,8 @@ function RecordTabs({
   navigationRequest,
 }: {
   runId: string;
+  /** The run's, which says why a cycle's reference was unknown. */
+  referencePoint: ReferencePoint;
   usdt: RunUsdtView | null;
   tab: RecordTab;
   onTabChange: (tab: RecordTab) => void;
@@ -382,6 +409,7 @@ function RecordTabs({
               <OrdersTable
                 key={navigationRequest}
                 orders={data}
+                referencePoint={referencePoint}
                 selectedIntentId={selectedFill?.phase === 'ENTRY' ? selectedFill.intentId : null}
               />
             )}
@@ -729,6 +757,7 @@ export function RunDetailPage() {
       <RunHeader detail={detail} />
       <RecordTabs
         runId={detail.run.id}
+        referencePoint={referencePointOf(detail.config)}
         usdt={usdt}
         tab={recordTab}
         onTabChange={setRecordTab}

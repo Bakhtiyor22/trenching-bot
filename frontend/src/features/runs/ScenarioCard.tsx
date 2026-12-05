@@ -1,25 +1,33 @@
 import { Alert, Card, Divider, Group, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import type { ReactNode } from 'react';
-import type { Config, Scenario, UsdtScenario } from '../../api/types';
+import type { Config, ReferencePoint, Scenario, UsdtScenario } from '../../api/types';
 import { Decimal, Pnl, Timestamp } from '../../components/DisplayValues';
 import { MarketLinks } from '../../components/MarketLinks';
 import { Stat } from '../../components/Panels';
 import { CodeText } from '../../components/PlainLanguage';
 import { StatusChip } from '../../components/StatusChip';
-import { codeLabel, standingCurveLabel } from '../../lib/codes';
+import { codeLabel, REFERENCE_UNAVAILABLE, standingCurveLabel } from '../../lib/codes';
 import { formatDecimal } from '../../lib/decimal';
 import { levelPercent } from '../../lib/percent';
 import { formatSlot, humanizeCode, shortId, signedBps, usdtRateNote } from '../../lib/format';
 import { recordedTradeSignature, transactionLinks } from '../../lib/marketLinks';
-import { closeReasonText, knownReasonText } from '../captures/captureReasons';
+import { closeReasonText } from '../captures/captureReasons';
+import { cycleReasonText } from './cycleReasons';
+import { DEFAULT_REFERENCE_POINT, referencePointOf } from './runForm';
 import { scenarioOutcome } from './scenarioOutcome';
 import { watchEnd, watchEndText } from './watchEnd';
 
-/** A reason in plain words, with the code below it for support. */
-function Reason({ code }: { code: string | null }) {
+/** A reason in plain words under the run's [referencePoint] (null when unknown), with the code below it for support. */
+function Reason({
+  code,
+  referencePoint,
+}: {
+  code: string | null;
+  referencePoint: ReferencePoint | null;
+}) {
   return (
     <Stack gap={2}>
-      <Text size="sm">{knownReasonText(code) ?? humanizeCode(code)}</Text>
+      <Text size="sm">{cycleReasonText(code, referencePoint) ?? humanizeCode(code)}</Text>
       <CodeText code={code} />
     </Stack>
   );
@@ -94,7 +102,13 @@ function OutcomeBadge({ scenario }: { scenario: Scenario }) {
 }
 
 /** Why the cycle never entered, with Decu's sell when that was the reason. */
-function NoEntry({ scenario }: { scenario: Scenario }) {
+function NoEntry({
+  scenario,
+  referencePoint,
+}: {
+  scenario: Scenario;
+  referencePoint: ReferencePoint | null;
+}) {
   const sell = scenario.walletSell;
   if (scenario.rejectionReason === 'WALLET_SOLD' && sell)
     return (
@@ -107,7 +121,7 @@ function NoEntry({ scenario }: { scenario: Scenario }) {
         <TradeLinks label="Decu's sell" observationId={sell.eventId} />
       </Stack>
     );
-  return <Reason code={scenario.rejectionReason} />;
+  return <Reason code={scenario.rejectionReason} referencePoint={referencePoint} />;
 }
 
 function ExitTriggered({ position }: { position: NonNullable<Scenario['position']> }) {
@@ -152,13 +166,16 @@ export function ScenarioCard({
   scenario: Scenario;
   usdt?: UsdtScenario;
   unit: string;
-  config?: Pick<Config, 'priceMeasure' | 'dipWindowMs'>;
+  config?: Pick<Config, 'priceMeasure' | 'dipWindowMs' | 'referencePoint'>;
   selected?: boolean;
 }) {
   const { fill, position, trigger } = scenario;
   // The backend fills both prices with Decu's average as a placeholder; the real reference is unknown.
-  const referenceUnknown = scenario.watch === 'REFERENCE_UNAVAILABLE';
+  const referenceUnknown = scenario.watch === REFERENCE_UNAVAILABLE;
   const postTrade = config?.priceMeasure === 'POST_TRADE';
+  const referencePoint = config ? referencePointOf(config) : null;
+  // At the end of Decu's slot, P0 and its observation are the slot's last trade, not his buy.
+  const slotClose = referencePoint !== null && referencePoint !== DEFAULT_REFERENCE_POINT;
   const watched = watchEndText(watchEnd(scenario, config));
   const unknown = (
     <Text size="sm" c="dimmed">
@@ -205,9 +222,11 @@ export function ScenarioCard({
         <SimpleGrid cols={2} spacing="xs" verticalSpacing="xs">
           <Stat
             label={
-              postTrade
-                ? `Reference price (after Decu's buy) (${unit})`
-                : `First buy price, P0 (${unit})`
+              slotClose
+                ? `Reference price (end of Decu's slot) (${unit})`
+                : postTrade
+                  ? `Reference price (after Decu's buy) (${unit})`
+                  : `First buy price, P0 (${unit})`
             }
             value={referenceUnknown ? unknown : <Decimal value={scenario.referencePrice} />}
           />
@@ -227,12 +246,15 @@ export function ScenarioCard({
             </>
           )}
         </SimpleGrid>
-        <TradeLinks label="Decu's buy" observationId={scenario.referenceObservationId} />
+        <TradeLinks
+          label={slotClose ? "Last trade in Decu's slot" : "Decu's buy"}
+          observationId={scenario.referenceObservationId}
+        />
         {trigger && <TradeLinks label="Dip trade" observationId={trigger.observationId} />}
 
         {!filled ? (
           <Alert color="gray" variant="light" p="xs" title="No entry">
-            <NoEntry scenario={scenario} />
+            <NoEntry scenario={scenario} referencePoint={referencePoint} />
           </Alert>
         ) : (
           <>
@@ -398,7 +420,7 @@ export function ScenarioCard({
               </>
             ) : (
               <Alert color="gray" variant="light" p="xs" title="Still open">
-                <Reason code={scenario.exitUnavailableReason} />
+                <Reason code={scenario.exitUnavailableReason} referencePoint={referencePoint} />
               </Alert>
             )}
           </>

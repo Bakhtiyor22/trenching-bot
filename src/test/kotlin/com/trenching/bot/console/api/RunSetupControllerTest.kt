@@ -55,6 +55,7 @@ class RunSetupControllerTest {
         assertEquals(listOf(30000L, 180000L, 240000L), listOf("dipWindowMs", "maxHoldMs", "hardExitStartMs").map { config[it].asLong() })
         assertEquals("POST_TRADE", config["priceMeasure"].asString())
         assertTrue(config["followWalletSells"].asBoolean())
+        assertEquals("WALLET_BUY", config["referencePoint"].asString())
     }
 
     @Test
@@ -73,7 +74,9 @@ class RunSetupControllerTest {
             fields.getValue("followWalletSells").toString())
         assertEquals("""{"field":"minSignalSol","status":"AGREED","specRef":"P3","noteCode":"CURVE_PAYMENT_FEES_ON_TOP"}""",
             fields.getValue("minSignalSol").toString())
-        assertEquals(16, body["fields"].size())
+        assertEquals("""{"field":"referencePoint","status":"AGREED","specRef":"P4","noteCode":null}""",
+            fields.getValue("referencePoint").toString())
+        assertEquals(17, body["fields"].size())
         val rules = body["unsupportedRules"]
         assertEquals(4, rules.size())
         assertTrue(rules.none { it["code"].asString() in setOf("POST_TRADE_PRICE", "SIGNAL_OVER_1_9_SOL") || it["specRef"].asString() == "P3" })

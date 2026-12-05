@@ -26,6 +26,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import javax.sql.DataSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -223,6 +224,39 @@ class ConsoleApiIntegrationTest {
         assertError(400, "INVALID_REQUEST", unknownPreset)
         assertEquals("is not a known preset", unknownPreset.body.path("fields").path("presetId").asString())
         assertEquals(runsBefore, count("select count(*) from simulation_runs"))
+    }
+
+    @Test
+    fun `the slot-close reference with the average trade price and an unknown reference point are field errors on referencePoint and write nothing`() {
+        val datasetId = upload(variant(json, "reference-point"), "reference-point.json").path("dataset").path("id").asString()
+        val runsBefore = count("select count(*) from simulation_runs")
+
+        val combination = http.post("/api/runs", """{"datasetId":"$datasetId","config":{"referencePoint":"BUY_SLOT_CLOSE"}}""")
+        val unknown = http.post("/api/runs", """{"datasetId":"$datasetId","config":{"priceMeasure":"POST_TRADE","referencePoint":"SLOT_CLOSE"}}""")
+
+        assertEquals(400, combination.status)
+        assertEquals("CONFIG_INVALID", combination.body.path("code").asString())
+        assertEquals(setOf("referencePoint"), combination.body.path("fields").propertyNames().toSet())
+        assertEquals(400, unknown.status)
+        assertEquals(setOf("referencePoint"), unknown.body.path("fields").propertyNames().toSet())
+        assertEquals(runsBefore, count("select count(*) from simulation_runs"))
+    }
+
+    @Test
+    fun `a run at the close of the buy's slot is stored on engine v7, shows its reference point and hashes apart from the wallet-buy run`() {
+        val datasetId = upload(variant(json, "slot-close"), "slot-close.json").path("dataset").path("id").asString()
+        val walletBuy = http.post("/api/runs", """{"datasetId":"$datasetId","config":{"priceMeasure":"POST_TRADE"}}""")
+
+        val slotClose = http.post("/api/runs", """{"datasetId":"$datasetId","config":{"priceMeasure":"POST_TRADE","referencePoint":"BUY_SLOT_CLOSE"}}""")
+
+        assertEquals(201, walletBuy.status, walletBuy.raw)
+        assertEquals(201, slotClose.status, slotClose.raw)
+        val run = slotClose.body.path("run")
+        assertEquals("dip-paper-v7", run.path("engineVersion").asString())
+        assertEquals(1, count("select count(*) from simulation_runs where id = ?", run.path("id").asString()))
+        assertNotEquals(walletBuy.body.path("run").path("configurationHash").asString(), run.path("configurationHash").asString())
+        assertEquals("BUY_SLOT_CLOSE", http.get("/api/runs/${run.path("id").asString()}").body.path("config").path("referencePoint").asString())
+        assertEquals("WALLET_BUY", http.get("/api/runs/${walletBuy.body.path("run").path("id").asString()}").body.path("config").path("referencePoint").asString())
     }
 
     @Test
@@ -607,6 +641,8 @@ class ConsoleApiIntegrationTest {
         assertTrue(defaults.path("defaults").path("minSignalSol").isNull)
         assertEquals(listOf("0.000000001", "1000"), listOf("min", "max").map { defaults.path("limits").path("minSignalSol").path(it).asString() })
         assertEquals(9, defaults.path("limits").path("minSignalSolScale").asInt())
+        assertEquals("WALLET_BUY", defaults.path("defaults").path("referencePoint").asString())
+        assertEquals(listOf("WALLET_BUY", "BUY_SLOT_CLOSE"), defaults.path("limits").path("referencePoint").items().map { it.asString() })
     }
 
     @Test

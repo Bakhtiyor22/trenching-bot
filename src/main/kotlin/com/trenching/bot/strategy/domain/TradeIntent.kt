@@ -12,7 +12,8 @@ import java.time.Instant
  * that buy's block time, which the timed clocks count from; null when the buy recorded none. [wallet] is the buy's wallet.
  *
  * Under [PriceMeasure.POST_TRADE], [referencePrice] is the spot price after the buy, read from the market observation
- * [referenceObservationId] that records it; without exactly one such observation [watch] is
+ * [referenceObservationId] that records it: the wallet buy's own observation under [ReferencePoint.WALLET_BUY], the slot's last
+ * trade (possibly another trader's) under [ReferencePoint.BUY_SLOT_CLOSE]; without a provable such observation [watch] is
  * [DipWatchOutcome.REFERENCE_UNAVAILABLE], no observation is named, and [referencePrice] keeps the buy's average for the record
  * only. [walletSell] is set exactly when [watch] is [DipWatchOutcome.WALLET_SOLD].
  *

@@ -5,6 +5,7 @@ import com.trenching.bot.console.report.RunReportReader
 import com.trenching.bot.replay.application.ReplayRunner
 import com.trenching.bot.replay.infrastructure.fixture.ReplayDatasetLoader
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import com.trenching.bot.support.AgreedDipSample
 import java.math.BigDecimal
@@ -65,5 +66,43 @@ class RunReportReaderTest {
         assertEquals(SimulationConfig.mvp(), facts.config)
         assertEquals(PriceMeasure.TRADE_AVERAGE, facts.config.priceMeasure)
         assertFalse(facts.config.followWalletSells)
+        assertEquals(ReferencePoint.WALLET_BUY, facts.config.referencePoint)
+    }
+
+    @Test
+    fun `reads a snapshot stored before engine dip-paper-v7, without the reference point, as the wallet buy`() {
+        val report = json.writeValueAsString(ReplayRunner().run(AgreedDipSample.dataset(), SimulationConfig.agreed()))
+            .replace(Regex(",?\"referencePoint\":\"[A-Z_]+\""), "")
+
+        val facts = reader.read(report)
+
+        assertEquals(SimulationConfig.agreed(), facts.config)
+        assertEquals(ReferencePoint.WALLET_BUY, facts.config.referencePoint)
+    }
+
+    @Test
+    fun `reads the slot-close reference back from a serialized replay report`() {
+        val config = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 1, BigDecimal("0.001"),
+            priceMeasure = PriceMeasure.POST_TRADE, referencePoint = ReferencePoint.BUY_SLOT_CLOSE)
+        val report = json.writeValueAsString(ReplayRunner().run(AgreedDipSample.dataset(), config))
+
+        val facts = reader.read(report)
+
+        assertTrue(report.contains("\"referencePoint\":\"BUY_SLOT_CLOSE\""))
+        assertEquals(config, facts.config)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, facts.config.referencePoint)
+    }
+
+    @Test
+    fun `reads the slot-close reference back from a report that carries it`() {
+        val report = """
+            {"runId":"run","configuration":{"latencySlots":1,"maxAgeSlots":2,"dipBps":1500,"takeProfitBps":3000,"stopLossBps":1500,
+              "minMarketCapUsd":10000.000000000000,"horizonSlots":4500,
+              "notional":0.100000000000,"quoteMint":{"value":"${MintAddress.WRAPPED_SOL.value}"},"transactionCostSol":0.001000000000,
+              "strategyName":"dip-entry","strategyVersion":"1","priceMeasure":"POST_TRADE","referencePoint":"BUY_SLOT_CLOSE"},
+             "scenarios":[]}
+        """.trimIndent()
+
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, reader.read(report).config.referencePoint)
     }
 }

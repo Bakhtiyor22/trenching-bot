@@ -1,6 +1,6 @@
 import { Badge, Code, ScrollArea, Table, Text, Tooltip } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Close, Fill, RunEvent, RunOrder, RunPosition } from '../../api/types';
+import type { Close, Fill, ReferencePoint, RunEvent, RunOrder, RunPosition } from '../../api/types';
 import { Decimal, PairLabel, Pnl, ShortId, Timestamp } from '../../components/DisplayValues';
 import { MarketLinks } from '../../components/MarketLinks';
 import { PagingFooter } from '../../components/Panels';
@@ -10,7 +10,8 @@ import { StatusChip } from '../../components/StatusChip';
 import { formatSlot, humanizeCode, signedBps } from '../../lib/format';
 import { levelPercent } from '../../lib/percent';
 import { recordedEventSignature, transactionLinks } from '../../lib/marketLinks';
-import { closeReasonText, knownReasonText } from '../captures/captureReasons';
+import { closeReasonText } from '../captures/captureReasons';
+import { cycleReasonText } from './cycleReasons';
 import { commitmentLabel, sideLabel, sourceLabel } from './recordLabels';
 
 function Flag({ value, label }: { value: boolean; label: string }) {
@@ -238,9 +239,12 @@ const selectedRecordStyle = {
 
 export function OrdersTable({
   orders,
+  referencePoint,
   selectedIntentId,
 }: {
   orders: RunOrder[];
+  /** The run's, which says why a reference was unknown. */
+  referencePoint: ReferencePoint;
   selectedIntentId?: string | null;
 }) {
   const paging = useFillTarget(orders, selectedIntentId, 'entry');
@@ -286,7 +290,10 @@ export function OrdersTable({
                 )}
               </Table.Td>
               <Table.Td>
-                <ReasonText code={o.rejectionReason} describe={knownReasonText} />
+                <ReasonText
+                  code={o.rejectionReason}
+                  describe={(code) => cycleReasonText(code, referencePoint)}
+                />
               </Table.Td>
               <FillCells fill={o.fill} />
             </Table.Tr>

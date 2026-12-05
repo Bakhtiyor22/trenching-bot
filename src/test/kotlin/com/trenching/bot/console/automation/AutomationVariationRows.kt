@@ -7,6 +7,7 @@ import com.trenching.bot.console.automation.domain.VariationState
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationRepository
 import com.trenching.bot.console.automation.mapper.AutomationVariationMapper
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.time.Instant
 
@@ -46,6 +47,7 @@ class AutomationVariationRows(
             config.notional, config.maxAgeSlots, config.dipBps, takeProfitBps, stopLossBps, config.minMarketCapUsd, config.horizonSlots,
             config.latencySlots, config.transactionCostSol, config.strategyName, config.strategyVersion, config.quoteMint, config.dipWindowMs,
             config.maxHoldMs, config.hardExitStartMs, config.priceMeasure, config.followWalletSells, config.minSignalSol,
+            config.referencePoint,
         )
 
         /** A copy of [base] under another id and, as given, other keys, to meet each unique key on its own. */
@@ -54,6 +56,7 @@ class AutomationVariationRows(
             label: String = base.label,
             seq: Int = base.seq,
             requestId: String? = base.requestId,
+            referencePoint: ReferencePoint? = base.referencePoint,
         ) = AutomationVariationEntity(
             id = AutomationIds.variation(base.planId, "copy-of-${base.label}-$label-$seq"), planId = base.planId, label = label, seq = seq,
             state = base.state, requestId = requestId, replacesLabel = base.replacesLabel, replacedByLabel = base.replacedByLabel,
@@ -63,6 +66,7 @@ class AutomationVariationRows(
             horizonSlots = base.horizonSlots, latencySlots = base.latencySlots, dipBps = base.dipBps, takeProfitBps = base.takeProfitBps,
             stopLossBps = base.stopLossBps, quoteMint = base.quoteMint, dipWindowMs = base.dipWindowMs, maxHoldMs = base.maxHoldMs,
             hardExitStartMs = base.hardExitStartMs, priceMeasure = base.priceMeasure, followWalletSells = base.followWalletSells,
+            referencePoint = referencePoint,
         )
     }
 }

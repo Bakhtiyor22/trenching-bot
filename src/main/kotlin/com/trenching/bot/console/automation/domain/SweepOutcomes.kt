@@ -24,7 +24,10 @@ object SweepOutcomes {
     val REFUSALS: Set<String> = setOf(VerdictReasons.MARKET_COVERAGE_ENDED, SellCheckNeedsTradesException.CODE, SignalSizeNeedsTradesException.CODE,
         DATASET_NOT_FOUND, DATASET_INVALID)
 
-    /** The buy's size is unknown, so the run cannot say whether it was a signal. */
+    /**
+     * The run cannot say whether the buy was a signal: its size is unknown, or (REFERENCE_UNAVAILABLE) it has no reference price,
+     * which under the slot-close reference can happen to a buy whose size is known.
+     */
     private val SIZE_UNKNOWN: Set<String> =
         setOf(RejectionReason.REFERENCE_UNAVAILABLE.name, RejectionReason.SIGNAL_SIZE_UNAVAILABLE.name, NO_CYCLE)
 

@@ -25,6 +25,10 @@ import java.math.BigDecimal
  * [minSignalSol] is spec P3: the wallet's buy, fee inclusive ([SignalSize]), must pay strictly more, read from the buy's own
  * market observation, so it too needs a dataset whose observations record trades. Null applies no minimum, the behaviour of
  * engine dip-paper-v5.
+ *
+ * [referencePoint] says where P0 is read under [PriceMeasure.POST_TRADE]: [ReferencePoint.WALLET_BUY], the default, right after
+ * the wallet's buy, or [ReferencePoint.BUY_SLOT_CLOSE], after the last trade of the buy's slot, which needs trades recorded in a
+ * provable order. Without that proof the cycle has no reference. It cannot be set under [PriceMeasure.TRADE_AVERAGE].
  */
 data class SimulationConfig private constructor(
     val strategyName: String,
@@ -45,6 +49,7 @@ data class SimulationConfig private constructor(
     val priceMeasure: PriceMeasure,
     val followWalletSells: Boolean,
     val minSignalSol: BigDecimal?,
+    val referencePoint: ReferencePoint,
 ) {
     companion object {
         const val STRATEGY_NAME = "dip-entry"
@@ -57,7 +62,7 @@ data class SimulationConfig private constructor(
             quoteMint: MintAddress = MintAddress.WRAPPED_SOL,
             dipWindowMs: Long? = null, maxHoldMs: Long? = null, hardExitStartMs: Long? = null,
             priceMeasure: PriceMeasure = PriceMeasure.TRADE_AVERAGE, followWalletSells: Boolean = false,
-            minSignalSol: BigDecimal? = null,
+            minSignalSol: BigDecimal? = null, referencePoint: ReferencePoint = ReferencePoint.WALLET_BUY,
         ): SimulationConfig {
             require(notional.signum() > 0 && notional.stripTrailingZeros().scale() <= SimulationConfigBounds.NOTIONAL_DECIMALS) {
                 "Notional must be a positive whole number of lamports notional=$notional"
@@ -85,10 +90,13 @@ data class SimulationConfig private constructor(
                 minSignalSol in SimulationConfigBounds.MIN_SIGNAL_SOL) {
                 "Minimum signal must be a whole number of lamports between one lamport and 1000 SOL minSignalSol=$minSignalSol"
             }
+            require(referencePoint == ReferencePoint.WALLET_BUY || priceMeasure == PriceMeasure.POST_TRADE) {
+                "The slot-close reference needs post-trade prices referencePoint=$referencePoint priceMeasure=$priceMeasure"
+            }
             require(strategyName.isNotBlank() && strategyVersion.isNotBlank()) { "Missing strategy identity" }
             return SimulationConfig(strategyName, strategyVersion, DecimalPolicy.scale(notional), maxAgeSlots, dipBps, takeProfitBps,
                 stopLossBps, normalizedMarketCap, horizonSlots, latencySlots, normalizedTransactionCost, quoteMint, dipWindowMs, maxHoldMs,
-                hardExitStartMs, priceMeasure, followWalletSells, minSignalSol?.let(DecimalPolicy::scale))
+                hardExitStartMs, priceMeasure, followWalletSells, minSignalSol?.let(DecimalPolicy::scale), referencePoint)
         }
 
         /**

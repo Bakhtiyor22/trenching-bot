@@ -26,6 +26,7 @@ import com.trenching.bot.console.automation.domain.VariationRequestReusedExcepti
 import com.trenching.bot.console.automation.domain.VariationState
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationItemEventEntity
 import com.trenching.bot.console.capture.MutableClock
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -62,6 +63,51 @@ class AutomationVariationCreateArchiveTest : AutomationDatabaseTest() {
         assertEquals("req-1", variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.requestId)
         assertEquals(created.variation, service().findView("V10").variation)
         assertEquals(plan.entries.map { it.label } + "V10", service().activePlan().entries.map { it.label })
+    }
+
+    @Test
+    fun `a new variation created with the slot-close reference stores it, reads it back and differs from the agreed configuration in it`() {
+        val created = service().create(request("req-1", withReferencePoint(config("80", "50"), "BUY_SLOT_CLOSE"))).variation
+
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, created.variation.config.referencePoint)
+        assertEquals(listOf("takeProfitBps", "stopLossBps", "referencePoint"), created.differsFromAgreed)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.referencePoint)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, service().findView("V10").variation.config.referencePoint)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, service().activePlan().entries.single { it.label == "V10" }.config.referencePoint)
+    }
+
+    @Test
+    fun `a new variation without a reference point is stored as the wallet buy, never as null`() {
+        service().create(request("req-1", config("80", "50")))
+
+        assertEquals(ReferencePoint.WALLET_BUY, variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.referencePoint)
+        assertTrue(variationRows.findAll().none { it.referencePoint == null }, "the seeded rows write the value too")
+    }
+
+    @Test
+    fun `a row whose reference point column is null reads as the wallet buy`() {
+        val base = checkNotNull(variationRows.findOneByPlanIdAndLabel(plan.id, "V05"))
+        variationRows.saveAndFlush(AutomationVariationRows.entityLike(base, label = "V10", seq = 10, referencePoint = null))
+
+        val stored = checkNotNull(variationRows.findOneByPlanIdAndLabel(plan.id, "V10"))
+
+        assertNull(stored.referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, variationMapper.toConfig(stored).referencePoint)
+        assertEquals(ReferencePoint.WALLET_BUY, service().findView("V10").variation.config.referencePoint)
+    }
+
+    @Test
+    fun `the slot-close reference with the average trade price is refused on its field and stores nothing`() {
+        val before = rows()
+        val average = withReferencePoint(config("80", "50"), "BUY_SLOT_CLOSE").replace("\"priceMeasure\":\"POST_TRADE\"", "\"priceMeasure\":\"TRADE_AVERAGE\"")
+
+        val refused = assertFailsWith<InvalidVariationConfigException> { service().create(request("req-1", average)) }
+
+        assertEquals(setOf("referencePoint"), refused.fields.keys)
+        assertEquals(before, rows())
+        val unknown = assertFailsWith<InvalidVariationConfigException> { service().create(request("req-2", withReferencePoint(config("80", "50"), "NEXT_SLOT"))) }
+        assertEquals(setOf("referencePoint"), unknown.fields.keys)
+        assertEquals(before, rows())
     }
 
     @Test
@@ -323,6 +369,8 @@ class AutomationVariationCreateArchiveTest : AutomationDatabaseTest() {
             null, null, null, null, null, null, null, null, """{"label":"$label"}"""))
         return sweepRuns.count()
     }
+
+    private fun withReferencePoint(config: String, name: String) = config.removeSuffix("}") + ",\"referencePoint\":\"$name\"}"
 
     private fun rows() = variationRows.findAll().sortedBy { it.seq }.map { Triple(it.label, it.state, it.version) }
 

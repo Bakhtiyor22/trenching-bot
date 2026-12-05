@@ -164,6 +164,7 @@ export const configDefaults: ConfigDefaults = {
     priceMeasure: 'TRADE_AVERAGE',
     followWalletSells: false,
     minSignalSol: null,
+    referencePoint: 'WALLET_BUY',
   },
   limits: {
     notionalScale: 9,
@@ -186,6 +187,7 @@ export const configDefaults: ConfigDefaults = {
     priceMeasure: ['TRADE_AVERAGE', 'POST_TRADE'],
     minSignalSolScale: 9,
     minSignalSol: { min: '0.000000001', max: '1000' },
+    referencePoint: ['WALLET_BUY', 'BUY_SLOT_CLOSE'],
   },
 };
 
@@ -902,18 +904,28 @@ export const walletSellRunDetail: RunDetail = {
   millisPerSlot: 400,
 };
 
+/** The agreed strategy's run above again, with P0 read at the end of Decu's slot (engine dip-paper-v7). */
+export const SLOT_CLOSE_RUN_ID = '51071c105e51071c105e51071c105e51071c105e51071c105e51071c105e5107';
+export const slotCloseRunDetail: RunDetail = {
+  ...walletSellRunDetail,
+  run: { ...walletSellRunDetail.run, id: SLOT_CLOSE_RUN_ID, engineVersion: 'dip-paper-v7' },
+  config: { ...walletSellRunDetail.config, referencePoint: 'BUY_SLOT_CLOSE' },
+};
+
+const walletSellRecords: Omit<MockRunRecords, 'detail'> = {
+  events: walletSellScenarios.map((s) => ({
+    ...event(s.sourceSlot, 0, 'BUY', null, { pair: s.pair }),
+    eventId: s.sourceEventId,
+  })),
+  observations: walletSellObservations,
+  orders: ordersOf(walletSellScenarios),
+  positions: positionsOf(walletSellScenarios),
+};
+
 /** Not listed by `/api/runs`; served only by id. */
 export const recordedRunRecords: Record<string, MockRunRecords> = {
-  [WALLET_SELL_RUN_ID]: {
-    detail: walletSellRunDetail,
-    events: walletSellScenarios.map((s) => ({
-      ...event(s.sourceSlot, 0, 'BUY', null, { pair: s.pair }),
-      eventId: s.sourceEventId,
-    })),
-    observations: walletSellObservations,
-    orders: ordersOf(walletSellScenarios),
-    positions: positionsOf(walletSellScenarios),
-  },
+  [WALLET_SELL_RUN_ID]: { detail: walletSellRunDetail, ...walletSellRecords },
+  [SLOT_CLOSE_RUN_ID]: { detail: slotCloseRunDetail, ...walletSellRecords },
   [REAL_RUN_ID]: {
     detail: realRunDetail,
     events: [

@@ -247,10 +247,21 @@ export interface Config {
    * applies no minimum. Absent from a backend before v6.
    */
   minSignalSol?: DecimalString | null;
+  /**
+   * Where the dip's reference price P0 is read under the post-trade price (engine dip-paper-v7). Absent from an older
+   * backend, which reads as WALLET_BUY.
+   */
+  referencePoint?: ReferencePoint;
 }
 
 /** TRADE_AVERAGE: each trade's own average price. POST_TRADE: the curve's price right after each trade (spec Section 5). */
 export type PriceMeasure = 'TRADE_AVERAGE' | 'POST_TRADE';
+
+/**
+ * WALLET_BUY: P0 is the curve's price right after Decu's own buy (spec P4). BUY_SLOT_CLOSE: P0 is the price after the
+ * last trade in Decu's slot; it needs the POST_TRADE price measure.
+ */
+export type ReferencePoint = 'WALLET_BUY' | 'BUY_SLOT_CLOSE';
 
 /** Inclusive range; a null `max` is unbounded above. */
 export interface Range {
@@ -292,6 +303,8 @@ export interface ConfigLimits {
   /** A minimum signal size has at most this many decimals (whole lamports); absent before engine dip-paper-v6. */
   minSignalSolScale?: number;
   minSignalSol?: DecimalRange;
+  /** The accepted reference points, in display order; absent before engine dip-paper-v7, which knows only WALLET_BUY. */
+  referencePoint?: ReferencePoint[];
 }
 
 export interface ConfigDefaults {
@@ -330,6 +343,8 @@ export interface RunStartRequest {
     followWalletSells?: boolean | null;
     /** Plain decimal string of whole lamports; absent or null applies no minimum signal size. */
     minSignalSol?: DecimalString | null;
+    /** A JSON string; absent or null for WALLET_BUY. BUY_SLOT_CLOSE needs `priceMeasure` POST_TRADE, or the answer is 400. */
+    referencePoint?: ReferencePoint | null;
   };
 }
 

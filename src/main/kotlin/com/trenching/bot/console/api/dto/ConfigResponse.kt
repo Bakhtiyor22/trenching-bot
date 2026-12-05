@@ -4,7 +4,7 @@ package com.trenching.bot.console.api.dto
  * The timed clocks are whole milliseconds, null when the run is untimed. [priceMeasure] is the trade price the rules compare,
  * `TRADE_AVERAGE` or `POST_TRADE`; [followWalletSells] ends a cycle with no entry, or exits a position, when the tracked wallet
  * sells the mint. [minSignalSol] is the SOL the wallet's buy must pay more than, fees included, as a decimal string; null applies
- * no minimum.
+ * no minimum. [referencePoint] is where the dip's P0 is read under the post-trade price: `WALLET_BUY` or `BUY_SLOT_CLOSE`.
  */
 data class ConfigResponse(
     val strategyName: String,
@@ -28,6 +28,7 @@ data class ConfigResponse(
     val priceMeasure: String,
     val followWalletSells: Boolean,
     val minSignalSol: String?,
+    val referencePoint: String,
 )
 
 data class ConfigDefaultsResponse(
@@ -41,6 +42,7 @@ data class ConfigDefaultsResponse(
  * and [notionalPrecision] digits; a transaction cost is rounded to [transactionCostScale] decimals. The timed clocks' ranges
  * are milliseconds and bound a value only when it is set. [priceMeasure] lists every accepted price measure name. A minimum signal
  * size has at most [minSignalSolScale] decimals (whole lamports) and bounds a run only when it is set.
+ * [referencePoint] lists every accepted reference point name.
  */
 data class ConfigLimitsResponse(
     val notionalScale: Int,
@@ -63,6 +65,7 @@ data class ConfigLimitsResponse(
     val priceMeasure: List<String>,
     val minSignalSolScale: Int,
     val minSignalSol: DecimalRangeResponse,
+    val referencePoint: List<String>,
 )
 
 data class RangeResponse(

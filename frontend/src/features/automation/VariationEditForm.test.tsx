@@ -84,8 +84,9 @@ describe('VariationEditForm', () => {
       hardExitStartMs: 240000,
       priceMeasure: 'POST_TRADE',
       followWalletSells: true,
+      referencePoint: 'WALLET_BUY',
     });
-    expect(Object.keys(bodies[0]!.config)).toHaveLength(16);
+    expect(Object.keys(bodies[0]!.config)).toHaveLength(17);
     await waitFor(() =>
       expect(screen.getByRole('table', { name: 'Settings of V04.1' })).toBeInTheDocument(),
     );
@@ -123,6 +124,79 @@ describe('VariationEditForm', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('The backend refused some settings. Nothing was saved.');
     expect(alert).toHaveTextContent('See the highlighted fields.');
+  });
+
+  it("offers the end of Decu's slot only with post-trade prices, saves it and shows it as differing from agreed", async () => {
+    const bodies = editBodies();
+    const { user, router } = renderEdit();
+    const form = await screen.findByRole('form', { name: 'Edit variation V04' });
+    const reference = within(form).getByRole('combobox', { name: /^Reference point/ });
+    expect(reference).toHaveValue("Right after Decu's buy");
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    const changes = within(form).getByRole('list', { name: 'Changes' });
+    expect(within(changes).getByText('Reference point')).toBeInTheDocument();
+    expect(
+      within(changes).getByText("Right after Decu's buy → End of Decu's slot"),
+    ).toBeInTheDocument();
+
+    // Another price measure puts it back at Decu's buy and locks it, saying why.
+    const measure = within(form).getByRole('combobox', { name: /^Price measure/ });
+    await user.click(measure);
+    await user.click(await screen.findByRole('option', { name: "Each trade's average price" }));
+    expect(reference).toHaveValue("Right after Decu's buy");
+    expect(reference).toBeDisabled();
+    expect(
+      within(form).getByText(/Needs the price measure "Price after each trade \(spec\)"/),
+    ).toBeInTheDocument();
+    expect(within(changes).queryByText('Reference point')).not.toBeInTheDocument();
+
+    await user.click(measure);
+    await user.click(await screen.findByRole('option', { name: 'Price after each trade (spec)' }));
+    expect(reference).toBeEnabled();
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/automation/variations/V04.1'),
+    );
+    expect(bodies[0]!.config).toMatchObject({
+      priceMeasure: 'POST_TRADE',
+      referencePoint: 'BUY_SLOT_CLOSE',
+    });
+    const settings = await screen.findByRole('table', { name: 'Settings of V04.1' });
+    const row = within(settings).getByRole('row', { name: /^Reference point/ });
+    expect(row).toHaveTextContent("End of Decu's slot");
+    expect(row).toHaveTextContent('differs from agreed');
+    expect(row).toHaveTextContent('changed from V04');
+  });
+
+  it('puts a server referencePoint error on the reference point select, in plain words', async () => {
+    server.use(
+      http.post(EDIT_URL, () =>
+        HttpResponse.json(
+          {
+            code: 'CONFIG_INVALID',
+            message: 'Simulation configuration is invalid',
+            fields: { 'config.referencePoint': 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE' },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    const { user } = renderEdit();
+    const form = await screen.findByRole('form', { name: 'Edit variation V04' });
+    const reference = within(form).getByRole('combobox', { name: /^Reference point/ });
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    expect(
+      await screen.findByText(
+        `"End of Decu's slot" needs the price measure "Price after each trade (spec)"`,
+      ),
+    ).toBeInTheDocument();
+    expect(reference).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('See the highlighted field.');
   });
 
   it('reuses one request id when the same submit is retried, and a new one for a new edit', async () => {

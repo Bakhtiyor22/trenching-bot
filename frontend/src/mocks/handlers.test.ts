@@ -27,6 +27,7 @@ import { resetAutomationMocks } from './automationHandlers';
 import { RPC_ACCOUNT_SCENARIOS, rpcAccountsFixture } from './rpcAccountFixtures';
 import { variationConfigRequest } from '../features/automation/automationModel';
 import { formValuesFrom } from '../features/runs/runForm';
+import { setupApi } from '../api/setup';
 
 // The backend's own messages (ConsoleConfigValidator, ConfigErrorCode), so the mock cannot drift into friendlier ones.
 const DECIMAL_FORMAT = 'must be a plain decimal string such as "100" or "0.5"';
@@ -325,6 +326,36 @@ describe('mock POST /api/runs', () => {
     });
   });
 
+  it('refuses the end of the slot without post-trade prices on referencePoint, as ConsoleConfigValidator does', async () => {
+    const slotCloseRefusal = {
+      ...CONFIG_INVALID,
+      fields: { referencePoint: 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE' },
+    };
+    // An absent price measure is the mvp() TRADE_AVERAGE.
+    expect(await configErrorOf({ referencePoint: 'BUY_SLOT_CLOSE' })).toEqual(slotCloseRefusal);
+    expect(
+      await configErrorOf({ referencePoint: 'BUY_SLOT_CLOSE', priceMeasure: 'TRADE_AVERAGE' }),
+    ).toEqual(slotCloseRefusal);
+    expect(
+      await configErrorOf({ referencePoint: 'BUY_SLOT_CLOSE', priceMeasure: 'POST_TRADE' }),
+    ).toBeNull();
+    expect(await configErrorOf({ referencePoint: 'WALLET_BUY' })).toBeNull();
+    expect(await configErrorOf({ referencePoint: null })).toBeNull();
+  });
+
+  it('refuses an unknown reference point, and a bad price measure only on its own field', async () => {
+    expect(await configErrorOf({ referencePoint: 'SLOT_END', priceMeasure: 'POST_TRADE' })).toEqual(
+      {
+        ...CONFIG_INVALID,
+        fields: { referencePoint: 'must be one of WALLET_BUY, BUY_SLOT_CLOSE' },
+      },
+    );
+    expect(await configErrorOf({ referencePoint: 'BUY_SLOT_CLOSE', priceMeasure: 'MID' })).toEqual({
+      ...CONFIG_INVALID,
+      fields: { priceMeasure: 'must be one of TRADE_AVERAGE, POST_TRADE' },
+    });
+  });
+
   it('refuses a quote mint with surrounding spaces, which the backend does not trim', async () => {
     expect(await configErrorOf({ quoteMint: SOL_MINT })).toBeNull();
     expect(await configErrorOf({ quoteMint: ` ${SOL_MINT} ` })).toEqual({
@@ -608,6 +639,25 @@ describe('mock GET /api/config/defaults', () => {
   });
 });
 
+describe('mock reference point defaults and preset', () => {
+  it("sends Decu's buy as the default and every accepted reference point", async () => {
+    const { defaults, limits } = await api.configDefaults();
+    expect(defaults.referencePoint).toBe('WALLET_BUY');
+    expect(limits.referencePoint).toEqual(['WALLET_BUY', 'BUY_SLOT_CLOSE']);
+  });
+
+  it("lists the reference point in the preset as agreed, spec P4, at Decu's buy", async () => {
+    const preset = await setupApi.preset();
+    expect(preset.config.referencePoint).toBe('WALLET_BUY');
+    expect(preset.fields.find((field) => field.field === 'referencePoint')).toEqual({
+      field: 'referencePoint',
+      status: 'AGREED',
+      specRef: 'P4',
+      noteCode: null,
+    });
+  });
+});
+
 describe('mock POST /api/solana/address-check', () => {
   it.each([
     ['1'.repeat(31), 'Invalid base58 length'],
@@ -765,6 +815,33 @@ describe('mock variation endpoints', () => {
     expect(runs.total).toBeGreaterThan(0);
   });
 
+  it('stores the reference point an edit sends, and refuses the end of the slot without post-trade prices', async () => {
+    const edited = await automationApi.editVariation(
+      'V04',
+      await editOf('V04', { referencePoint: 'BUY_SLOT_CLOSE' }),
+    );
+    expect(edited.variation).toMatchObject({
+      label: 'V04.1',
+      changedFromReplaced: ['referencePoint'],
+      differsFromAgreed: ['takeProfitBps', 'referencePoint'],
+      config: { priceMeasure: 'POST_TRADE', referencePoint: 'BUY_SLOT_CLOSE' },
+    });
+    expect(
+      await failureOf(async () =>
+        automationApi.editVariation(
+          'V07.2',
+          await editOf('V07.2', {
+            referencePoint: 'BUY_SLOT_CLOSE',
+            priceMeasure: 'TRADE_AVERAGE',
+          }),
+        ),
+      ),
+    ).toMatchObject({
+      ...CONFIG_INVALID,
+      fields: { referencePoint: 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE' },
+    });
+  });
+
   it('refuses every case of the contract with its code', async () => {
     const refusal = async (label: string, change: Partial<VariationConfigRequest>) =>
       failureOf(async () => automationApi.editVariation(label, await editOf(label, change)));
@@ -920,6 +997,26 @@ describe('mock variation create and archive', () => {
       variation: first.variation,
       created: false,
     });
+  });
+
+  it("stores a new variation's reference point, absent as Decu's buy", async () => {
+    const slotClose = await automationApi.createVariation({
+      requestId: 'ui-create-slot-close',
+      config: await configOf('V00', { referencePoint: 'BUY_SLOT_CLOSE' }),
+    });
+    expect(slotClose.variation).toMatchObject({
+      label: 'V11',
+      differsFromAgreed: ['referencePoint'],
+      config: { referencePoint: 'BUY_SLOT_CLOSE' },
+    });
+    const absent = await configOf('V00', { stopLossPercent: '45' });
+    delete absent.referencePoint;
+    const created = await automationApi.createVariation({
+      requestId: 'ui-create-absent',
+      config: absent,
+    });
+    expect(created.variation.config.referencePoint).toBe('WALLET_BUY');
+    expect(created.variation.differsFromAgreed).toEqual(['stopLossBps']);
   });
 
   it("refuses a copy of an active variation's settings, naming it, but not of an archived one", async () => {

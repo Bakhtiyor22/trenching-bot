@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { ApiError } from './client';
 import { api } from './endpoints';
+import { setupApi } from './setup';
 import type { ChartRequest, ChartResponse, RunQuery, RunStartRequest } from './types';
 
 /** Runs started from this tab; the new-run watcher skips them, since starting one already notifies. */
@@ -40,6 +41,7 @@ export const queryKeys = {
     ['dataset', id, 'observations', pair] as const,
   datasetChart: (id: string, request: ChartRequest) => ['dataset', id, 'chart', request] as const,
   configDefaults: ['config', 'defaults'] as const,
+  runPreset: ['run-preset'] as const,
   runsAll: ['runs'] as const,
   runs: (query: RunQuery) => ['runs', query] as const,
   run: (id: string) => ['run', id] as const,
@@ -186,6 +188,16 @@ export function useConfigDefaults() {
   return useQuery({
     queryKey: queryKeys.configDefaults,
     queryFn: ({ signal }) => api.configDefaults(signal),
+    staleTime: Infinity,
+  });
+}
+
+/** The agreed strategy as a run preset; not retried, so a page can offer its own Retry or go on without it. */
+export function useRunPreset() {
+  return useQuery({
+    queryKey: queryKeys.runPreset,
+    queryFn: ({ signal }) => setupApi.preset(signal),
+    retry: false,
     staleTime: Infinity,
   });
 }

@@ -722,6 +722,7 @@ const CONFIG_FIELDS = new Set([
   'priceMeasure',
   'followWalletSells',
   'minSignalSol',
+  'referencePoint',
 ]);
 
 type FieldErrors = Record<string, string>;
@@ -891,6 +892,17 @@ function configRefusal(config: RunStartRequest['config']) {
     errors.priceMeasure = `must be one of ${limits.priceMeasure.join(', ')}`;
   if (!isAbsent(config.followWalletSells) && typeof config.followWalletSells !== 'boolean')
     errors.followWalletSells = 'must be true or false';
+  const referencePoints = limits.referencePoint!;
+  if (!isAbsent(config.referencePoint) && !referencePoints.includes(config.referencePoint))
+    errors.referencePoint = `must be one of ${referencePoints.join(', ')}`;
+  // `requireSlotCloseOnPostTrade`: an absent price measure is the mvp() TRADE_AVERAGE.
+  if (
+    !errors.priceMeasure &&
+    !errors.referencePoint &&
+    config.referencePoint === 'BUY_SLOT_CLOSE' &&
+    config.priceMeasure !== 'POST_TRADE'
+  )
+    errors.referencePoint = 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE';
   const minSignal = decimalOrNull('minSignalSol', config.minSignalSol, errors);
   // The fixture's limits always carry the minimum signal size, which older backends left out.
   const signalRange = limits.minSignalSol!;

@@ -1,4 +1,5 @@
-import type { Config, PriceMeasure, RunDetail } from '../../api/types';
+import type { RunPreset } from '../../api/setup';
+import type { Config, PriceMeasure, ReferencePoint, RunDetail } from '../../api/types';
 import {
   compareDecimals,
   formatDecimal,
@@ -7,7 +8,14 @@ import {
 } from '../../lib/decimal';
 import { formatSlot, mintLabel } from '../../lib/format';
 import { formatPercent, levelPercent } from '../../lib/percent';
-import { FIELD_LABELS, formValuesFrom, secondsText, type RunFormValues } from './runForm';
+import {
+  FIELD_LABELS,
+  formValuesFrom,
+  REFERENCE_POINT_LABELS,
+  referencePointOf,
+  secondsText,
+  type RunFormValues,
+} from './runForm';
 
 export type SettingField = Exclude<keyof RunFormValues, 'datasetId'>;
 export const SETTING_LABELS: Record<SettingField, string> = {
@@ -28,6 +36,8 @@ export const PRICE_MEASURE_VALUES: Record<PriceMeasure, string> = {
 export function formatSettingValue(field: SettingField, value: string | number | boolean): string {
   if (field === 'followWalletSells') return onOff(value === true);
   if (field === 'priceMeasure') return PRICE_MEASURE_VALUES[value as PriceMeasure] ?? String(value);
+  if (field === 'referencePoint')
+    return REFERENCE_POINT_LABELS[value as ReferencePoint] ?? String(value);
   if (field.endsWith('Seconds')) return value === '' ? 'Off' : `${String(value)} s`;
   if (field === 'minSignalSol') return minSignalLabel(value === '' ? null : String(value));
   const text = trimFractionZeros(String(value));
@@ -41,6 +51,27 @@ export function formatSettingValue(field: SettingField, value: string | number |
 /** "More than 1.9 SOL, fees included", or "Off" without a minimum. */
 export function minSignalLabel(sol: string | null | undefined): string {
   return sol ? `More than ${formatDecimal(trimFractionZeros(sol))} SOL, fees included` : 'Off';
+}
+
+/** Where a config reads the dip's P0: "End of Decu's slot"; a config without one reads "Right after Decu's buy". */
+export function referencePointLabel(config: Pick<Config, 'referencePoint'>): string {
+  return REFERENCE_POINT_LABELS[referencePointOf(config)];
+}
+
+/**
+ * Whether [config]'s reference point is not the agreed strategy's, as [preset] gives it and lists it as agreed (spec
+ * P4); false while the preset is unknown.
+ */
+export function referencePointDiffersFromAgreed(
+  config: Pick<Config, 'referencePoint'>,
+  preset: Pick<RunPreset, 'config' | 'fields'> | undefined,
+): boolean {
+  const status = preset?.fields.find((item) => item.field === 'referencePoint')?.status;
+  return (
+    preset !== undefined &&
+    (status === 'AGREED' || status === 'AGREED_MEASURED_DIFFERENTLY') &&
+    referencePointOf(config) !== referencePointOf(preset.config)
+  );
 }
 
 /** Where a run reads its dataset from; undefined for a backend that predates dataset references. */
@@ -128,6 +159,7 @@ export const RUN_INPUTS: Array<{ label: string; value: (detail: RunDetail) => st
   { label: 'Maximum hold', value: (d) => clockLabel(d.config.maxHoldMs) },
   { label: 'Hard exit start', value: (d) => clockLabel(d.config.hardExitStartMs) },
   { label: 'Price measure', value: (d) => PRICE_MEASURE_VALUES[d.config.priceMeasure] },
+  { label: 'Reference point', value: (d) => referencePointLabel(d.config) },
   { label: "Follow Decu's sells", value: (d) => onOff(d.config.followWalletSells) },
   { label: 'Minimum signal size', value: (d) => minSignalLabel(d.config.minSignalSol) },
   { label: 'Horizon', value: (d) => `${formatSlot(d.config.horizonSlots)} slots` },

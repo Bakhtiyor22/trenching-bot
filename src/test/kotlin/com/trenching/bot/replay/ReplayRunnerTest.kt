@@ -20,6 +20,7 @@ import com.trenching.bot.replay.domain.SimulationReport
 import com.trenching.bot.replay.infrastructure.fixture.ReplayDatasetLoader
 import com.trenching.bot.strategy.domain.DipWatchOutcome
 import com.trenching.bot.strategy.domain.PriceMeasure
+import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
 import com.trenching.bot.strategy.domain.TradeIntent
 import com.trenching.bot.strategy.domain.WalletSellSignal
@@ -349,8 +350,8 @@ class ReplayRunnerTest {
     }
 
     @Test
-    fun `engine dip-paper-v6 hashes latency and transaction cost into the configuration and the run`() {
-        assertEquals("dip-paper-v6", report.engineVersion)
+    fun `engine dip-paper-v7 hashes latency and transaction cost into the configuration and the run`() {
+        assertEquals("dip-paper-v7", report.engineVersion)
         val slower = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 2, BigDecimal("0.001"))
         val dearer = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 1, BigDecimal("0.002"))
         listOf(slower, dearer).map { ReplayRunner().run(DipSample.load(), it) }.forEach { other ->
@@ -394,13 +395,62 @@ class ReplayRunnerTest {
     }
 
     @Test
-    fun `dip-sample-v3 and its v4 twin keep their pinned dip-paper-v6 run identity and result`() {
+    fun `dip-sample-v3 and its v4 twin keep their pinned dip-paper-v7 run identity and result`() {
         val v4 = ReplayRunner().run(DipSampleV4.dataset(), SimulationConfig.mvp())
 
         assertEquals(listOf(PINNED_V3_RUN_ID, PINNED_CONFIGURATION_HASH, PINNED_V3_RESULT_CHECKSUM),
             listOf(report.runId, report.configurationHash, report.resultChecksum))
         assertEquals(listOf(PINNED_V4_RUN_ID, PINNED_CONFIGURATION_HASH, PINNED_V4_RESULT_CHECKSUM),
             listOf(v4.runId, v4.configurationHash, v4.resultChecksum))
+    }
+
+    @Test
+    fun `without the slot-close reference every result equals dip-paper-v6's and only the run id differs`() {
+        val v4 = ReplayRunner().run(DipSampleV4.dataset(), SimulationConfig.mvp())
+
+        assertEquals(DIP_PAPER_V6_V3_RESULT_CHECKSUM, underRunId(report, DIP_PAPER_V6_V3_RUN_ID))
+        assertEquals(DIP_PAPER_V6_V4_RESULT_CHECKSUM, underRunId(v4, DIP_PAPER_V6_V4_RUN_ID))
+    }
+
+    @Test
+    fun `the agreed configuration keeps its dip-paper-v6 hash`() {
+        assertEquals(DIP_PAPER_V6_AGREED_CONFIGURATION_HASH, ReplayRunner.configurationHash(SimulationConfig.agreed()))
+    }
+
+    @Test
+    fun `the slot-close reference point changes the configuration hash and the run`() {
+        fun postTrade(referencePoint: ReferencePoint) = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"),
+            4500, 1, BigDecimal("0.001"), priceMeasure = PriceMeasure.POST_TRADE, referencePoint = referencePoint)
+        val walletBuy = postTrade(ReferencePoint.WALLET_BUY)
+        val slotClose = postTrade(ReferencePoint.BUY_SLOT_CLOSE)
+
+        assertTrue(ReplayRunner.configurationHash(slotClose) != ReplayRunner.configurationHash(walletBuy))
+        assertEquals(ReplayRunner.configurationHash(walletBuy), ReplayRunner.configurationHash(
+            SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 1, BigDecimal("0.001"),
+                priceMeasure = PriceMeasure.POST_TRADE)))
+        assertTrue(ReplayRunner().run(DipSampleV4.dataset(), slotClose).runId != ReplayRunner().run(DipSampleV4.dataset(), walletBuy).runId)
+    }
+
+    @Test
+    fun `the slot-close reference on a v3 dataset is not refused and every cycle ends without a reference`() {
+        val slotClose = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 1, BigDecimal("0.001"),
+            priceMeasure = PriceMeasure.POST_TRADE, referencePoint = ReferencePoint.BUY_SLOT_CLOSE)
+
+        val scenarios = ReplayRunner().run(DipSample.load(), slotClose).scenarios
+
+        assertTrue(scenarios.isNotEmpty())
+        val supported = scenarios.filter { it.intent.watch != DipWatchOutcome.UNSUPPORTED_SUPPLY }
+        assertTrue(supported.isNotEmpty())
+        assertEquals(setOf(DipWatchOutcome.REFERENCE_UNAVAILABLE), supported.map { it.intent.watch }.toSet())
+        assertTrue(scenarios.all { it.intent.referenceObservationId == null && it.position == null })
+    }
+
+    @Test
+    fun `replaying the same dataset twice gives one run`() {
+        val dataset = DipSample.load()
+
+        assertEquals(report, ReplayRunner().run(dataset, SimulationConfig.mvp()))
+        assertEquals(report.runId, ReplayRunner().run(dataset, SimulationConfig.mvp()).runId)
     }
 
     @Test
@@ -521,10 +571,17 @@ class ReplayRunnerTest {
         val TIMED: SimulationConfig = SimulationConfig.of(BigDecimal("0.1"), 2, 1500, 3000, 1500, BigDecimal("10000"), 4500, 1,
             BigDecimal("0.001"), dipWindowMs = 30_000, maxHoldMs = 180_000, hardExitStartMs = 240_000)
         const val PINNED_CONFIGURATION_HASH = "be937336820a84b0af7482105efb9334ebb710c0ccf8e4d6bae88f2666a0a329"
-        const val PINNED_V3_RUN_ID = "1dddf2b56992a326bccbe8822b3f71398949cb7d6e56f1329b16e42b52499cfa"
-        const val PINNED_V3_RESULT_CHECKSUM = "c3d2ce59e19f397ca959675ab88230ef14f602798132c7ba7c1a40288a16b78f"
-        const val PINNED_V4_RUN_ID = "ef89877d9fd31e0f4e688141486736e40b05319918048b12d97f1eb76eca2159"
-        const val PINNED_V4_RESULT_CHECKSUM = "3f8aa2bc9f784a20056ae61b866815be56a9b3ffed8ac1c037d6ed38f0a317b6"
+        const val PINNED_V3_RUN_ID = "0973323300ca6de8ab81000467b30d9efb6011d015242071f815110e8e9f8e69"
+        const val PINNED_V3_RESULT_CHECKSUM = "8a842ac68b5f7c932c4ca83de151aef07f542fc2b1d9ff24b72b5c15070dff0c"
+        const val PINNED_V4_RUN_ID = "ef560100d97f40edee763370e4718e7ad570af2f3f8093bd074994415309c8e0"
+        const val PINNED_V4_RESULT_CHECKSUM = "0f1d755d9a88a19b2ea54fa1fd6025bf71cfbfb03d7ca190c72c55aa9b1332a6"
+
+        /** The same runs' identity and result under engine dip-paper-v6, and the agreed configuration's hash then. */
+        const val DIP_PAPER_V6_V3_RUN_ID = "1dddf2b56992a326bccbe8822b3f71398949cb7d6e56f1329b16e42b52499cfa"
+        const val DIP_PAPER_V6_V3_RESULT_CHECKSUM = "c3d2ce59e19f397ca959675ab88230ef14f602798132c7ba7c1a40288a16b78f"
+        const val DIP_PAPER_V6_V4_RUN_ID = "ef89877d9fd31e0f4e688141486736e40b05319918048b12d97f1eb76eca2159"
+        const val DIP_PAPER_V6_V4_RESULT_CHECKSUM = "3f8aa2bc9f784a20056ae61b866815be56a9b3ffed8ac1c037d6ed38f0a317b6"
+        const val DIP_PAPER_V6_AGREED_CONFIGURATION_HASH = "dd9598842f1d652dda88cff1c9823cddd08e3ca002143deca9cf81fb902387a8"
 
         /** The same runs' identity and result under engine dip-paper-v5, and the agreed configuration's hash then. */
         const val DIP_PAPER_V5_V3_RUN_ID = "63ecd15009948a7c7aaf00c81cc8d21894615998432ba0e63a46c731e8e4ea8a"

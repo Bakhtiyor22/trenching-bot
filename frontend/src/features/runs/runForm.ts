@@ -1,4 +1,11 @@
-import type { Config, ConfigLimits, PriceMeasure, Range, RunStartRequest } from '../../api/types';
+import type {
+  Config,
+  ConfigLimits,
+  PriceMeasure,
+  Range,
+  ReferencePoint,
+  RunStartRequest,
+} from '../../api/types';
 import { isSolanaAddress } from '../../lib/base58';
 import { SELL_CHECK_NEEDS_TRADES, SIGNAL_SIZE_NEEDS_TRADES } from '../../lib/codes';
 import { recordsTrades, TRADES_SCHEMA_VERSION } from '../../lib/datasetSchema';
@@ -32,8 +39,8 @@ export const MILLIS_FIELD: Record<SecondsField, MillisField> = {
 export function secondsFieldOf(field: string): SecondsField | undefined {
   return SECONDS_FIELDS.find((seconds) => MILLIS_FIELD[seconds] === field);
 }
-/** The two entry and exit rules that are a choice, not a number. */
-export type RuleField = 'priceMeasure' | 'followWalletSells';
+/** The entry and exit rules that are a choice, not a number. */
+export type RuleField = 'priceMeasure' | 'followWalletSells' | 'referencePoint';
 
 export interface RunFormValues {
   datasetId: string | null;
@@ -58,6 +65,8 @@ export interface RunFormValues {
   followWalletSells: boolean;
   /** SOL, typed text of whole lamports; empty means no minimum signal size. */
   minSignalSol: string;
+  /** WALLET_BUY unless the price measure is POST_TRADE: `useReferencePointRule` puts it back when the measure changes. */
+  referencePoint: ReferencePoint;
 }
 
 export const FIELD_LABELS: Record<IntegerField | PercentField | SecondsField | RuleField, string> =
@@ -72,6 +81,7 @@ export const FIELD_LABELS: Record<IntegerField | PercentField | SecondsField | R
     latencySlots: 'Fill delay',
     maxAgeSlots: 'Max price age',
     priceMeasure: 'Price measure',
+    referencePoint: 'Reference point',
     followWalletSells: "Follow Decu's sells (no entry, and exit if holding)",
   };
 
@@ -80,6 +90,48 @@ export const PRICE_MEASURE_LABELS: Record<PriceMeasure, string> = {
   TRADE_AVERAGE: "Each trade's average price",
   POST_TRADE: 'Price after each trade (spec)',
 };
+
+/** A config without a reference point comes from a backend before engine dip-paper-v7, which knows only this one. */
+export const DEFAULT_REFERENCE_POINT: ReferencePoint = 'WALLET_BUY';
+/** The only price measure the slot-close reference point runs with (`SimulationConfig.of` refuses any other). */
+export const SLOT_CLOSE_PRICE_MEASURE: PriceMeasure = 'POST_TRADE';
+
+/** How each reference point reads, in the form, in settings and in the run detail. */
+export const REFERENCE_POINT_LABELS: Record<ReferencePoint, string> = {
+  WALLET_BUY: "Right after Decu's buy",
+  BUY_SLOT_CLOSE: "End of Decu's slot",
+};
+
+/** The price measure the slot-close reference point needs, as the form names it. */
+const SLOT_CLOSE_MEASURE_TEXT = `the price measure "${PRICE_MEASURE_LABELS[SLOT_CLOSE_PRICE_MEASURE]}"`;
+/** Why the reference point cannot be chosen under any price measure but the post-trade one. */
+export const REFERENCE_POINT_LOCKED = `Needs ${SLOT_CLOSE_MEASURE_TEXT}.`;
+
+/** A config's reference point; a config without one (an older backend or stored report) reads as WALLET_BUY. */
+export function referencePointOf(config: Pick<Config, 'referencePoint'>): ReferencePoint {
+  return config.referencePoint ?? DEFAULT_REFERENCE_POINT;
+}
+
+/** Whether [priceMeasure] lets the reference point be anything but WALLET_BUY. */
+export function canChooseReferencePoint(priceMeasure: PriceMeasure): boolean {
+  return priceMeasure === SLOT_CLOSE_PRICE_MEASURE;
+}
+
+/**
+ * The reference point select under [priceMeasure]: the backend's options (only WALLET_BUY from a backend that lists
+ * none), and, unless the measure is post-trade, locked with its reason.
+ */
+export function referencePointChoice(limits: ConfigLimits, priceMeasure: PriceMeasure) {
+  const locked = !canChooseReferencePoint(priceMeasure);
+  return {
+    data: (limits.referencePoint ?? [DEFAULT_REFERENCE_POINT]).map((value) => ({
+      value,
+      label: REFERENCE_POINT_LABELS[value],
+    })),
+    disabled: locked,
+    lockedReason: locked ? REFERENCE_POINT_LOCKED : null,
+  };
+}
 
 export const FIELD_HINTS: Record<
   | IntegerField
@@ -115,6 +167,7 @@ export const FIELD_HINTS: Record<
   priceMeasure:
     'Which price the reference, the dip and take profit / stop loss compare. The exit levels still come from our own fill.',
   followWalletSells: `No entry once Decu sells the token before the dip, including a sell in the dip's own slot; sell everything if he sells while we hold. Needs a dataset of schema ${TRADES_SCHEMA_VERSION} or later.`,
+  referencePoint: `Where P0, the price the dip is measured from, is read: right after Decu's own buy (spec), or after the last trade in his slot. The end of the slot needs the trades' order proven, from a dataset of schema ${TRADES_SCHEMA_VERSION} or later; a token whose slot cannot be proven gets no reference.`,
 };
 
 /**
@@ -129,6 +182,21 @@ const TRADE_RULE_CODES: Record<TradeRule, string> = {
   followWalletSells: SELL_CHECK_NEEDS_TRADES,
   minSignalSol: SIGNAL_SIZE_NEEDS_TRADES,
 };
+
+/**
+ * Whether [values] read P0 at the end of Decu's slot on a dataset of [schemaVersion] that records no trades: no slot's
+ * order can be proven there, so no token gets a reference. The backend runs it anyway; false when the schema is unknown.
+ */
+export function slotCloseWithoutTrades(
+  values: Pick<RunFormValues, 'referencePoint'>,
+  schemaVersion: number | undefined,
+): boolean {
+  return (
+    values.referencePoint !== DEFAULT_REFERENCE_POINT &&
+    schemaVersion !== undefined &&
+    !recordsTrades(schemaVersion)
+  );
+}
 
 /** The trade rules switched on in [values]: the sell rule ticked, a minimum signal size typed. */
 export function activeTradeRules(values: RunFormValues): TradeRule[] {
@@ -193,6 +261,7 @@ export function formValuesFrom(config: Config, datasetId: string | null): RunFor
     priceMeasure: config.priceMeasure,
     followWalletSells: config.followWalletSells,
     minSignalSol: config.minSignalSol ? trimFractionZeros(config.minSignalSol) : '',
+    referencePoint: referencePointOf(config),
   };
 }
 
@@ -339,12 +408,18 @@ export function validateRunForm(
   if (!isSolanaAddress(values.quoteMint)) errors.quoteMint = 'Must be a 32-byte base58 address';
   const minSignal = minSignalError(values.minSignalSol, limits);
   if (minSignal) errors.minSignalSol = minSignal;
+  if (
+    values.referencePoint !== DEFAULT_REFERENCE_POINT &&
+    !canChooseReferencePoint(values.priceMeasure)
+  )
+    errors.referencePoint = REFERENCE_POINT_LOCKED;
   return errors;
 }
 
 /**
  * The `POST /api/runs` body. Notional, minimum market cap and transaction cost stay strings; integers are JSON numbers;
- * the clocks are whole milliseconds, or null when empty; the price measure is a string and the sell rule a boolean.
+ * the clocks are whole milliseconds, or null when empty; the price measure and the reference point are strings and the
+ * sell rule a boolean.
  */
 export function toRunStartRequest(values: RunFormValues): RunStartRequest {
   return {
@@ -366,6 +441,7 @@ export function toRunStartRequest(values: RunFormValues): RunStartRequest {
       priceMeasure: values.priceMeasure,
       followWalletSells: values.followWalletSells,
       minSignalSol: values.minSignalSol.trim() === '' ? null : values.minSignalSol.trim(),
+      referencePoint: values.referencePoint,
     },
   };
 }
@@ -388,6 +464,8 @@ export interface PlacedFieldErrors {
 const MILLIS_RANGE_REASON = /^must be an integer between (\d+) and (\d+)$/;
 const MILLIS_MINIMUM_REASON = /^must be an integer of at least (\d+)$/;
 const PAIR_REASON = /^must be set together with (\w+)$/;
+/** `ConsoleConfigValidator`'s reason for the slot-close reference point under another price measure. */
+const REFERENCE_POINT_MEASURE_REASON = /needs priceMeasure POST_TRADE$/;
 
 /**
  * A backend [reason] for a clock, said in the seconds its input takes and in the form's own words. A reason of any
@@ -403,6 +481,13 @@ function clockReason(reason: string): string {
   return /\d/.test(reason) ? `${reason} (in milliseconds)` : reason;
 }
 
+/** A backend [reason] for the reference point in the form's words when it is the price measure rule; any other as is. */
+function referencePointReason(reason: string): string {
+  return REFERENCE_POINT_MEASURE_REASON.test(reason)
+    ? `"${REFERENCE_POINT_LABELS.BUY_SLOT_CLOSE}" needs ${SLOT_CLOSE_MEASURE_TEXT}`
+    : reason;
+}
+
 /**
  * Puts a refused run start's [fields], keyed by API property, on the [inputFields] the page shows: a clock in
  * milliseconds on its seconds input, any other field on the input of the same name. The rest, such as `presetId`,
@@ -416,7 +501,12 @@ export function placeFieldErrors(
   for (const [field, reason] of Object.entries(fields)) {
     const seconds = secondsFieldOf(field);
     const input = inputFields.find((name) => name === (seconds ?? field));
-    if (input) placed.inputs[input] = seconds ? clockReason(reason) : reason;
+    if (input)
+      placed.inputs[input] = seconds
+        ? clockReason(reason)
+        : input === 'referencePoint'
+          ? referencePointReason(reason)
+          : reason;
     else placed.unplaced.push({ field, reason });
   }
   return placed;

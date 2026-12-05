@@ -233,6 +233,7 @@ export const CONFIG_PROPERTIES = [
   'priceMeasure',
   'followWalletSells',
   'minSignalSol',
+  'referencePoint',
 ] as const satisfies ReadonlyArray<keyof Config>;
 
 /** The agreed strategy, V00's configuration. */

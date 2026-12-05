@@ -40,11 +40,13 @@ import {
   placeFieldErrors,
   PRICE_MEASURE_LABELS,
   rangeText,
+  referencePointChoice,
   SECONDS_FIELDS,
   secondsText,
   type RunFormValues,
   type SecondsField,
 } from '../runs/runForm';
+import { useReferencePointRule } from '../runs/useReferencePointRule';
 import {
   editFieldReasons,
   nameOf,
@@ -63,6 +65,7 @@ const SETTING_FIELDS: SettingField[] = [
   ...SECONDS_FIELDS,
   'minSignalSol',
   'priceMeasure',
+  'referencePoint',
   'followWalletSells',
   'notional',
   'minMarketCapUsd',
@@ -114,10 +117,14 @@ function SettingInput({
   const isClock = (SECONDS_FIELDS as readonly string[]).includes(field);
   const isInteger = (INTEGER_FIELDS as readonly string[]).includes(field);
   const unit = UNITS[field];
+  const referencePoint =
+    field === 'referencePoint' ? referencePointChoice(limits, form.values.priceMeasure) : null;
   const props = {
     label: SETTING_LABELS[field],
-    withAsterisk: !isClock && field !== 'priceMeasure',
-    description: edited ? 'Changed' : undefined,
+    withAsterisk: !isClock && field !== 'priceMeasure' && field !== 'referencePoint',
+    description:
+      [edited ? 'Changed' : null, referencePoint?.lockedReason].filter(Boolean).join(' · ') ||
+      undefined,
     rightSection: unit ? (
       <Text size="xs" c="dimmed">
         {unit}
@@ -150,6 +157,13 @@ function SettingInput({
       <Select
         {...props}
         data={limits.priceMeasure.map((value) => ({ value, label: PRICE_MEASURE_LABELS[value] }))}
+        allowDeselect={false}
+      />
+    ) : referencePoint ? (
+      <Select
+        {...props}
+        data={referencePoint.data}
+        disabled={referencePoint.disabled}
         allowDeselect={false}
       />
     ) : isInteger ? (
@@ -231,6 +245,7 @@ export function VariationEditForm({
     validate: (values) => validateVariationForm(values, limits, captureMinSol),
     validateInputOnBlur: true,
   });
+  useReferencePointRule(form);
   const changes = settingChanges(form.values, variation.config);
   const changed = new Set(changes.map((c) => c.field));
   // An unchanged copy of an active variation would be refused as a duplicate; an archived one's settings may return.

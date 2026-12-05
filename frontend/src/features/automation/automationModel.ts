@@ -13,7 +13,7 @@ import type {
   EvaluationStatus,
   VariationConfigRequest,
 } from '../../api/automation';
-import type { Config, ConfigLimits } from '../../api/types';
+import type { Config, ConfigLimits, ReferencePoint } from '../../api/types';
 import {
   compareDecimals,
   decimalSign,
@@ -33,8 +33,10 @@ import {
   SETTING_LABELS,
   type SettingField,
 } from '../runs/configLabels';
+import { cycleReasonText } from '../runs/cycleReasons';
 import {
   formValuesFrom,
+  referencePointOf,
   secondsFieldOf,
   secondsText,
   toRunStartRequest,
@@ -388,6 +390,12 @@ export function clockText(ms: number | null | undefined): string {
 const plural = (n: number, one: string, many: string) =>
   `${formatDecimal(String(n))} ${n === 1 ? one : many}`;
 
+/** A reference point in a few words, as variation names read. */
+const REFERENCE_POINT_SHORT: Record<ReferencePoint, string> = {
+  WALLET_BUY: "P0 after Decu's buy",
+  BUY_SLOT_CLOSE: "P0 at Decu's slot end",
+};
+
 /** One setting of `config` in a few words, as variation names read: "take profit 80%", "hold 5 min". */
 export function settingShortText(field: SettingField, config: Config): string {
   const values = formValuesFrom(config, null);
@@ -420,6 +428,8 @@ export function settingShortText(field: SettingField, config: Config): string {
       return `max price age ${plural(config.maxAgeSlots, 'slot', 'slots')}`;
     case 'priceMeasure':
       return PRICE_MEASURE_VALUES[config.priceMeasure].toLowerCase();
+    case 'referencePoint':
+      return REFERENCE_POINT_SHORT[referencePointOf(config)];
     case 'followWalletSells':
       return config.followWalletSells ? "follows Decu's sells" : "ignores Decu's sells";
     case 'quoteMint':
@@ -842,8 +852,9 @@ export function outcomeLabel(outcome: string): string {
   return OUTCOME_SHORT[outcome] ?? reasonText(outcome) ?? outcome;
 }
 
+/** A run outcome in plain words; the run's reference point is not at hand, so an unknown reference names both causes. */
 export function outcomeExplanation(outcome: string): string | null {
-  return reasonText(outcome);
+  return cycleReasonText(outcome, null) ?? reasonText(outcome);
 }
 
 /** Requests used against the cap, as a percent clamped to 0–100. */

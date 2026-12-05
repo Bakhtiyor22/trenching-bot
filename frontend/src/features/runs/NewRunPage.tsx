@@ -22,8 +22,14 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../../api/client';
-import { useConfigDefaults, useDataset, useDatasets, useStartRun } from '../../api/queries';
-import type { ConfigDefaults, Dataset } from '../../api/types';
+import {
+  useConfigDefaults,
+  useDataset,
+  useDatasets,
+  useRunPreset,
+  useStartRun,
+} from '../../api/queries';
+import type { ConfigDefaults, Dataset, ReferencePoint } from '../../api/types';
 import { setupApi, type Recommendation, type RunPreset } from '../../api/setup';
 import { Recommendations } from '../../components/Recommendations';
 import { codeLabel, MARKET_COVERAGE_ENDED, presetStatusLabels } from '../../lib/codes';
@@ -54,12 +60,14 @@ import {
   placeFieldErrors,
   PRICE_MEASURE_LABELS,
   rangeText,
+  referencePointChoice,
   refusalText,
   refusedTradeRules,
   SECONDS_FIELDS,
   secondsFieldOf,
   secondsText,
   type SecondsField,
+  slotCloseWithoutTrades,
   toRunStartRequest,
   tradeRuleConflicts,
   tradeRulesOff,
@@ -67,6 +75,7 @@ import {
   validateRunForm,
   type RunFormValues,
 } from './runForm';
+import { useReferencePointRule } from './useReferencePointRule';
 
 export interface RunStartNavigationState {
   created: boolean;
@@ -83,6 +92,7 @@ const SETTING_FIELDS: SettingField[] = [
   ...PERCENT_FIELDS,
   ...SECONDS_FIELDS,
   'priceMeasure',
+  'referencePoint',
   'followWalletSells',
   'minSignalSol',
   'notional',
@@ -109,6 +119,11 @@ const UNITS: Partial<Record<SettingField, string>> = {
   latencySlots: 'slot',
   horizonSlots: 'slots',
   maxAgeSlots: 'slots',
+};
+/** What the dip is measured from, in the plain-words summary. */
+const DIP_FROM: Record<ReferencePoint, string> = {
+  WALLET_BUY: 'his price',
+  BUY_SLOT_CLOSE: 'the price at the end of his slot',
 };
 /** The form label of a preset field, which the preset names by its config field (dipBps, dipWindowMs, …). */
 function fieldLabel(field: string): string {
@@ -218,6 +233,7 @@ function RunConfigForm({
     validate: (values) => validateRunForm(values, limits),
     validateInputOnBlur: true,
   });
+  useReferencePointRule(form);
   const sourceDataset = useDataset(form.values.datasetId ?? '', !!form.values.datasetId);
   const recommendations = useQuery({
     queryKey: ['run-recommendations', form.values.datasetId],
@@ -328,7 +344,12 @@ function RunConfigForm({
           ? presetStatusLabels[metadata.status]
           : 'Engine default';
     const isInteger = (INTEGER_FIELDS as readonly string[]).includes(field);
-    const isRule = field === 'priceMeasure' || field === 'followWalletSells';
+    const isRule =
+      field === 'priceMeasure' || field === 'followWalletSells' || field === 'referencePoint';
+    const referencePoint =
+      field === 'referencePoint' ? referencePointChoice(limits, form.values.priceMeasure) : null;
+    const slotCloseUnprovable =
+      field === 'referencePoint' && slotCloseWithoutTrades(form.values, schemaVersion);
     const bps = field.endsWith('Percent') ? percentBps(String(form.values[field])) : null;
     const unit = UNITS[field];
     const prefix =
@@ -390,6 +411,14 @@ function RunConfigForm({
               }))}
               allowDeselect={false}
             />
+          ) : referencePoint ? (
+            <Select
+              {...inputProps}
+              data={referencePoint.data}
+              disabled={referencePoint.disabled}
+              description={referencePoint.lockedReason}
+              allowDeselect={false}
+            />
           ) : isInteger ? (
             <NumberInput
               {...inputProps}
@@ -412,6 +441,12 @@ function RunConfigForm({
             <Text size="xs" fw={500} c="orange">
               <span aria-hidden>▲ </span>
               {`Can't run on this dataset: schema ${schemaVersion} does not record who traded.`}
+            </Text>
+          )}
+          {slotCloseUnprovable && (
+            <Text size="xs" fw={500} c="orange">
+              <span aria-hidden>▲ </span>
+              {`No token will get a reference: schema ${schemaVersion} does not record the trades in Decu's slot.`}
             </Text>
           )}
           <Text size="xs" c="dimmed">
@@ -581,8 +616,9 @@ function RunConfigForm({
                       </>
                     )}
                     After Decu's first buy of a token, wait for the price to drop{' '}
-                    <strong>{formatPercent(form.values.dipPercent)}</strong> below his price. Then
-                    buy <strong>{trimFractionZeros(form.values.notional)} SOL</strong>, and sell at{' '}
+                    <strong>{formatPercent(form.values.dipPercent)}</strong> below{' '}
+                    {DIP_FROM[form.values.referencePoint]}. Then buy{' '}
+                    <strong>{trimFractionZeros(form.values.notional)} SOL</strong>, and sell at{' '}
                     <strong>+{formatPercent(form.values.takeProfitPercent)}</strong> or{' '}
                     <strong>−{formatPercent(form.values.stopLossPercent)}</strong> from our fill.
                     {form.values.dipWindowSeconds.trim() !== '' && (
@@ -789,12 +825,7 @@ export function NewRunPage() {
   const [params] = useSearchParams();
   const [continueDefaults, setContinueDefaults] = useState(false);
   const defaults = useConfigDefaults();
-  const preset = useQuery({
-    queryKey: ['run-preset'],
-    queryFn: ({ signal }) => setupApi.preset(signal),
-    retry: false,
-    staleTime: Infinity,
-  });
+  const preset = useRunPreset();
   const datasets = useDatasets(0, 100);
   const initialDatasetId = params.get('datasetId');
   const needsLinkedDataset =

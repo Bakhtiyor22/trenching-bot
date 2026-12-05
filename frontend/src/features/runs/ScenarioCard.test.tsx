@@ -9,6 +9,7 @@ import {
   standingTakeProfitScenario,
   timeExitScenario,
   WALLET_SELL_SIGNATURES,
+  slotCloseRunDetail,
   walletSellRunDetail,
   walletSoldScenario,
 } from '../../mocks/fixtures';
@@ -119,6 +120,20 @@ describe('ScenarioCard post-trade reference and Decu sells', () => {
       screen.getByText(/Decu's buy is not in the recorded market, so the reference is unknown\./),
     ).toBeInTheDocument();
     expect(screen.queryByText(/watched/)).not.toBeInTheDocument();
+  });
+
+  it("says an unknown reference may come from Decu's slot when P0 is read at its end, and both causes without a run", () => {
+    const { unmount } = renderCard(referenceUnavailableScenario, slotCloseRunDetail.config);
+    expect(
+      screen.getByText(
+        /^Decu's buy is not in the recorded market, or the last trade in his slot could not be proven or used/,
+      ),
+    ).toBeInTheDocument();
+    unmount();
+    renderCard(referenceUnavailableScenario);
+    expect(
+      screen.getByText(/or, when P0 is read at the end of his slot, the last trade in that slot/),
+    ).toBeInTheDocument();
   });
 
   it("shows a Decu-sold exit at its start slot and links his sell, never calling that slot his sell's", () => {

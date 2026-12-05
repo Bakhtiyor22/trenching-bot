@@ -21,7 +21,7 @@ class RunReportReader(private val json: ObjectMapper) {
             configuration.latencySlots, configuration.transactionCostSol, configuration.strategyName,
             configuration.strategyVersion, MintAddress.of(configuration.quoteMint.value), configuration.dipWindowMs,
             configuration.maxHoldMs, configuration.hardExitStartMs, configuration.priceMeasure, configuration.followWalletSells,
-            configuration.minSignalSol)
+            configuration.minSignalSol, configuration.referencePoint)
         return StoredReportFacts(config)
     }
 }

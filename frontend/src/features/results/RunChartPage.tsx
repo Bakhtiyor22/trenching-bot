@@ -12,8 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, pairKey } from '../../api/endpoints';
-import { useConfigDefaults, useRun } from '../../api/queries';
-import { setupApi } from '../../api/setup';
+import { useConfigDefaults, useRun, useRunPreset } from '../../api/queries';
 import type { ChartResponse, Scenario } from '../../api/types';
 import { marketRange, marketValue, shortPrice } from '../../charts/marketSummary';
 import { chartExtent } from '../../charts/priceChart';
@@ -213,12 +212,7 @@ export function RunChartPage() {
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const run = useRun(id);
-  const preset = useQuery({
-    queryKey: ['run-preset'],
-    queryFn: ({ signal }) => setupApi.preset(signal),
-    retry: false,
-    staleTime: Infinity,
-  });
+  const preset = useRunPreset();
   const legacyDefaults = useConfigDefaults();
   const pairs = [
     ...new Map(

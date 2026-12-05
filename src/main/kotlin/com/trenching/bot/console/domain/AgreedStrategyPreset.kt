@@ -28,6 +28,7 @@ object AgreedStrategyPreset {
         PresetField("minSignalSol", PresetFieldStatus.AGREED, "P3", "CURVE_PAYMENT_FEES_ON_TOP"),
         PresetField("minMarketCapUsd", PresetFieldStatus.AGREED, "P5", null),
         PresetField("priceMeasure", PresetFieldStatus.AGREED, "P4 / Section 5", null),
+        PresetField("referencePoint", PresetFieldStatus.AGREED, "P4", null),
         PresetField("followWalletSells", PresetFieldStatus.AGREED, "Section 6 / Section 8", null),
         PresetField("latencySlots", PresetFieldStatus.ASSUMPTION, null, "REPLAY_LATENCY_ASSUMED"),
         // The clocks end every cycle; the horizon only bounds how far a market is recorded.

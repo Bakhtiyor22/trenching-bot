@@ -10,11 +10,14 @@ import { compareDecimals } from '../../lib/decimal';
 import {
   formValuesFrom,
   placeFieldErrors,
+  REFERENCE_POINT_LOCKED,
+  referencePointChoice,
   refusalText,
   refusedTradeRules,
   type RunFormValues,
   secondsText,
   secondsToMs,
+  slotCloseWithoutTrades,
   toRunStartRequest,
   tradeRuleConflicts,
   TRADE_RULES,
@@ -257,5 +260,83 @@ describe('run form rules that need trader data', () => {
       followWalletSells: false,
       minSignalSol: null,
     });
+  });
+});
+
+describe('run form reference point', () => {
+  const agreed = formValuesFrom(runPreset.config, 'dataset');
+  const slotClose: RunFormValues = { ...agreed, referencePoint: 'BUY_SLOT_CLOSE' };
+  const { limits } = configDefaults;
+
+  it("fills Decu's buy from the preset, and from a config without the field (an older backend)", () => {
+    expect(agreed.referencePoint).toBe('WALLET_BUY');
+    const older = { ...configDefaults.defaults, referencePoint: undefined };
+    expect(formValuesFrom(older, 'dataset').referencePoint).toBe('WALLET_BUY');
+    expect(
+      formValuesFrom({ ...runPreset.config, referencePoint: 'BUY_SLOT_CLOSE' }, 'dataset')
+        .referencePoint,
+    ).toBe('BUY_SLOT_CLOSE');
+  });
+
+  it('always sends the reference point as a JSON string', () => {
+    const sent = JSON.parse(JSON.stringify(toRunStartRequest(slotClose))) as {
+      config: Record<string, unknown>;
+    };
+    expect(sent.config).toMatchObject({
+      priceMeasure: 'POST_TRADE',
+      referencePoint: 'BUY_SLOT_CLOSE',
+    });
+    expect(toRunStartRequest(agreed).config?.referencePoint).toBe('WALLET_BUY');
+  });
+
+  it("offers the backend's reference points under post-trade prices only, locked with a reason otherwise", () => {
+    expect(referencePointChoice(limits, 'POST_TRADE')).toEqual({
+      data: [
+        { value: 'WALLET_BUY', label: "Right after Decu's buy" },
+        { value: 'BUY_SLOT_CLOSE', label: "End of Decu's slot" },
+      ],
+      disabled: false,
+      lockedReason: null,
+    });
+    const locked = referencePointChoice(limits, 'TRADE_AVERAGE');
+    expect(locked.disabled).toBe(true);
+    expect(locked.lockedReason).toBe('Needs the price measure "Price after each trade (spec)".');
+    // A backend before engine dip-paper-v7 lists none: only Decu's buy is offered.
+    const olderLimits = { ...limits, referencePoint: undefined };
+    expect(referencePointChoice(olderLimits, 'POST_TRADE').data).toEqual([
+      { value: 'WALLET_BUY', label: "Right after Decu's buy" },
+    ]);
+  });
+
+  it('refuses the end of the slot without post-trade prices before calling the server', () => {
+    expect(validateRunForm(slotClose, limits)).toEqual({});
+    expect(validateRunForm({ ...slotClose, priceMeasure: 'TRADE_AVERAGE' }, limits)).toEqual({
+      referencePoint: REFERENCE_POINT_LOCKED,
+    });
+    expect(validateRunForm({ ...agreed, priceMeasure: 'TRADE_AVERAGE' }, limits)).toEqual({});
+  });
+
+  it("puts the backend's price measure reason on the reference point in the form's words, any other as is", () => {
+    const allInputs = Object.keys(agreed) as (keyof RunFormValues)[];
+    expect(
+      placeFieldErrors(
+        { referencePoint: 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE' },
+        allInputs,
+      ),
+    ).toEqual({
+      inputs: {
+        referencePoint: `"End of Decu's slot" needs the price measure "Price after each trade (spec)"`,
+      },
+      unplaced: [],
+    });
+    const unknown = { referencePoint: 'must be one of WALLET_BUY, BUY_SLOT_CLOSE' };
+    expect(placeFieldErrors(unknown, allInputs).inputs).toEqual(unknown);
+  });
+
+  it('warns only when the end of the slot meets a dataset that records no trades', () => {
+    expect(slotCloseWithoutTrades(slotClose, 3)).toBe(true);
+    expect(slotCloseWithoutTrades(slotClose, 4)).toBe(false);
+    expect(slotCloseWithoutTrades(slotClose, undefined)).toBe(false);
+    expect(slotCloseWithoutTrades(agreed, 3)).toBe(false);
   });
 });

@@ -534,7 +534,71 @@ describe('NewRunPage', () => {
     expect(rules).toHaveTextContent(/^4 rules/);
     expect(rules).not.toHaveTextContent(/post-trade/i);
     expect(rules).not.toHaveTextContent(/1\.9 SOL/);
-    expect(screen.getByText(/applies 13 of the agreed rules exactly/)).toBeInTheDocument();
+    expect(screen.getByText(/applies 14 of the agreed rules exactly/)).toBeInTheDocument();
+  });
+
+  it("prefills the reference point at Decu's buy, offers the end of his slot only with post-trade prices and sends it", async () => {
+    const bodies = recordRunStarts();
+    const { user } = renderNewRun(`/runs/new?datasetId=${v4Dataset.id}`);
+    const reference = await screen.findByRole('combobox', { name: 'Reference point' });
+    expect(reference).toHaveValue("Right after Decu's buy");
+    expect(reference).toBeEnabled();
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    expect(reference).toHaveValue("End of Decu's slot");
+    expect(screen.getByText("Changed by you · agreed Right after Decu's buy")).toBeInTheDocument();
+    expect(screen.getByText(/below the price at the end of his slot/)).toBeInTheDocument();
+
+    // Another price measure puts it back at Decu's buy and locks it, saying why.
+    const measure = screen.getByRole('combobox', { name: 'Price measure' });
+    await user.click(measure);
+    await user.click(await screen.findByRole('option', { name: "Each trade's average price" }));
+    expect(reference).toHaveValue("Right after Decu's buy");
+    expect(reference).toBeDisabled();
+    expect(errorIdsOf(reference)).toContain(
+      screen.getByText('Needs the price measure "Price after each trade (spec)".').id,
+    );
+    expect(screen.getByText(/below his price/)).toBeInTheDocument();
+
+    await user.click(measure);
+    await user.click(await screen.findByRole('option', { name: 'Price after each trade (spec)' }));
+    expect(reference).toBeEnabled();
+    expect(reference).toHaveValue("Right after Decu's buy");
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    await user.click(screen.getByRole('button', { name: 'Start run' }));
+    await screen.findByText('Run detail page');
+    expect(bodies[0]?.config).toMatchObject({
+      priceMeasure: 'POST_TRADE',
+      referencePoint: 'BUY_SLOT_CLOSE',
+    });
+  });
+
+  it('shows a server fields.referencePoint error on the reference point, in plain words', async () => {
+    refuseRunStarts('CONFIG_INVALID', CONFIG_INVALID_MESSAGE, {
+      referencePoint: 'BUY_SLOT_CLOSE needs priceMeasure POST_TRADE',
+    });
+    const { user } = renderNewRun();
+    const reference = await screen.findByRole('combobox', { name: 'Reference point' });
+    await user.click(screen.getByRole('button', { name: 'Start run' }));
+    const refusal = await screen.findByRole('alert', { name: NOT_STARTED });
+    expect(
+      within(refusal).getByText('Simulation configuration is invalid. See the highlighted field.'),
+    ).toBeInTheDocument();
+    expectFieldError(
+      reference,
+      `"End of Decu's slot" needs the price measure "Price after each trade (spec)"`,
+    );
+  });
+
+  it("warns that the end of Decu's slot finds no reference on a dataset that records no trades", async () => {
+    const { user } = renderNewRun();
+    const reference = await screen.findByRole('combobox', { name: 'Reference point' });
+    const warning = /No token will get a reference: schema 3 does not record the trades/;
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    await user.click(reference);
+    await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
+    expect(screen.getByText(warning)).toBeInTheDocument();
   });
 
   it('prefills the agreed 1.9 SOL minimum signal size and sends it', async () => {

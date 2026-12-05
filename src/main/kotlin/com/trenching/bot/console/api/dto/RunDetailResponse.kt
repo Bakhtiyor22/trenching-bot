@@ -15,7 +15,8 @@ data class RunDetailResponse(
  * One dip-entry cycle: the tracked wallet's first buy of a mint at [sourceSlot] with price [referencePrice] (P0). [watch]
  * says whether a trade reached [dipPrice] in time; [trigger] is that trade. [status] is `FILLED` or `REJECTED`; a rejected
  * scenario has [rejectionReason] and no [fill], [selectedObservation] or [position]. Under the `POST_TRADE` price measure
- * [referenceObservationId] is the market observation of the wallet's buy that [referencePrice] was read from; it is null under
+ * [referenceObservationId] is the market observation that [referencePrice] was read from: the wallet's buy under `WALLET_BUY`,
+ * the last trade of the buy's slot (possibly another trader's) under `BUY_SLOT_CLOSE`; it is null under
  * `TRADE_AVERAGE` and when [watch] is `REFERENCE_UNAVAILABLE`, whose [referencePrice] and [dipPrice] only hold the buy's
  * average as a placeholder. [walletSell] is set exactly when [watch] is `WALLET_SOLD`.
  */

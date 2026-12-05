@@ -45,6 +45,7 @@ object VariationDifferences {
         "priceMeasure" to SimulationConfig::priceMeasure,
         "followWalletSells" to SimulationConfig::followWalletSells,
         "minSignalSol" to SimulationConfig::minSignalSol,
+        "referencePoint" to SimulationConfig::referencePoint,
     )
 
     /** The property names in which [config] differs from [baseline]; decimals are compared by value, not by scale. */
