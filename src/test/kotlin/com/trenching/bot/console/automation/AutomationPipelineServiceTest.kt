@@ -32,6 +32,7 @@ import com.trenching.bot.console.automation.domain.SessionCloseReason
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationBackfillEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationItemEntity
 import com.trenching.bot.console.automation.mapper.AutomationCaptureRequestMapperImpl
+import com.trenching.bot.console.capture.CaptureAttemptRecord
 import com.trenching.bot.console.capture.CaptureNames
 import com.trenching.bot.console.capture.CaptureOperationRecord
 import com.trenching.bot.console.capture.MutableClock
@@ -44,6 +45,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,6 +63,9 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
     private val usage = FakeApiUsageReports()
     private val lookup = FakeWalletActivityLookup()
     private val properties = properties(captureEnabled = true)
+
+    /** A backfill budget that pays for 800 discovery requests and exactly one recovery allowance. */
+    private val oneOperationAfterDiscovery = properties.recovery.requests + 800L
     private lateinit var capture: CaptureHarness
 
     @BeforeEach
@@ -168,6 +173,48 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
         assertEquals(AutomationFailures.OVER_CAP, item.failureCode)
         assertTrue(item.failureMessage.orEmpty().contains("${properties.marketMaxTransactions}"), item.failureMessage)
         assertEquals(listOf(requestId("market", 1)), operations(item).filter { it.step == CaptureNames.MARKET }.map { it.requestId })
+    }
+
+    @Test
+    fun `a retried OVER_CAP buy lists again under the raised bound on a new market attempt with the old settings and is captured`() {
+        val smallerBound = AutomationProperties(enabled = true, captureEnabled = true, wallet = WALLET, marketMaxTransactions = 4000)
+        capture.workflow.marketOverCap = true
+        discover(buy(1, 100, EVENING))
+        ticks(5, smallerBound)
+        clock.now = EVENING.plus(MARKET_DELAY)
+        ticks(4, smallerBound)
+        val overCapAttempt = marketAttempt(1)
+        assertEquals(AutomationFailures.OVER_CAP, item(1).failureCode)
+
+        capture.workflow.marketOverCap = false
+        retryTransaction.retry(item(1).id, "retry-1", captureEnabled = true, now = clock.instant())
+        ticks(12)
+
+        val item = item(1)
+        assertEquals(AutomationItemState.CAPTURED, item.state)
+        val attempt = assertNotNull(capture.sessions.find(requireNotNull(item.captureSessionId)).marketAttempt)
+        assertNotEquals(overCapAttempt.id, attempt.id)
+        assertEquals("auto-market_attempt-${item.id.take(24)}-r1-1", attempt.requestId)
+        assertEquals(overCapAttempt.market, attempt.market)
+        assertEquals(listOf(4000, properties.marketMaxTransactions),
+            capture.workflow.executed.filterIsInstance<CaptureStepCommand.Markets>().map { it.request.maxTransactions })
+    }
+
+    @Test
+    fun `a retried OVER_CAP buy keeps its market attempt while the bound it listed under is still the configured one`() {
+        capture.workflow.marketOverCap = true
+        discover(buy(1, 100, EVENING))
+        ticks(5)
+        clock.now = EVENING.plus(MARKET_DELAY)
+        ticks(4)
+        val overCapAttempt = marketAttempt(1)
+
+        retryTransaction.retry(item(1).id, "retry-1", captureEnabled = true, now = clock.instant())
+        ticks(4)
+
+        assertEquals(AutomationItemState.FAILED, item(1).state)
+        assertEquals(overCapAttempt.id, marketAttempt(1).id)
+        assertEquals(1, capture.workflow.executed.count { it is CaptureStepCommand.Markets }, "the attempt's trades are listed once")
     }
 
     @Test
@@ -829,7 +876,7 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
 
     @Test
     fun `an operation is started while the backfill's spend plus one recovery allowance stays within its budget`() {
-        backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = 3200, discoveryRequests = 800)
+        backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = oneOperationAfterDiscovery, discoveryRequests = 800)
 
         ticks(2)
 
@@ -839,8 +886,8 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
 
     @Test
     fun `an item whose backfill cannot pay another operation fails unscored with the backfill budget code, and the backfill stops once nothing is left`() {
-        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = 3200, discoveryRequests = 801)
-        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = 3200, discoveryRequests = 801)
+        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = oneOperationAfterDiscovery, discoveryRequests = 801)
+        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = oneOperationAfterDiscovery, discoveryRequests = 801)
 
         ticks(4)
         backfillService(properties, clock, capture.operations).settle()
@@ -857,21 +904,21 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
 
     @Test
     fun `a backfill whose budget stops its items warns once that the budget is spent, never again for later items, and the items' own lines are debug`() {
-        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = 3200, discoveryRequests = 801)
-        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = 3200, discoveryRequests = 801)
+        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = oneOperationAfterDiscovery, discoveryRequests = 801)
+        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = oneOperationAfterDiscovery, discoveryRequests = 801)
 
         LogCapture().use { logs ->
             ticks(4)
 
             assertEquals(
-                listOf("Backfill stopped capturing: its request budget is spent. backfillId=$backfill requestBudget=3200 requestsSpent=801 itemsStopped=2"),
+                listOf("Backfill stopped capturing: its request budget is spent. backfillId=$backfill requestBudget=$oneOperationAfterDiscovery requestsSpent=801 itemsStopped=2"),
                 logs.messages(Level.WARN),
             )
             val itemLines = logs.messages(Level.DEBUG).filter { it.startsWith("Buy failed at the wallet step and will not be retried: the backfill's request budget") }
             assertEquals(2, itemLines.size, logs.messages(Level.DEBUG).toString())
             assertTrue(logs.at(Level.INFO).none { it.formattedMessage.startsWith("Buy failed") })
 
-            backfillItem(52, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(1)), backfillId = backfill, requestBudget = 3200, discoveryRequests = 801)
+            backfillItem(52, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(1)), backfillId = backfill, requestBudget = oneOperationAfterDiscovery, discoveryRequests = 801)
             logs.clear()
             ticks(4)
 
@@ -896,13 +943,14 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
 
     @Test
     fun `the spend counts the captures the backfill's items have used so far`() {
-        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = 2500)
-        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = 2500)
+        val budget = properties.recovery.requests + 1300L
+        val backfill = backfillItem(50, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(3)), requestBudget = budget)
+        backfillItem(51, BackfillState.CAPTURING, EVENING.minus(Duration.ofDays(2)), backfillId = backfill, requestBudget = budget)
         items.findAll().single { it.id == "item-50" }.let { items.save(it.also { done -> done.state = AutomationItemState.SIMULATED; done.requestsUsed = 1301 }) }
 
         ticks(3)
 
-        assertEquals(AutomationFailures.BACKFILL_BUDGET, item(51).failureCode, "1,301 spent plus the 1,200 allowance passes 2,500")
+        assertEquals(AutomationFailures.BACKFILL_BUDGET, item(51).failureCode, "1,301 spent plus one recovery allowance passes the allowance plus 1,300")
     }
 
     private fun pipeline(settings: AutomationProperties = properties, transaction: AutomationPipelineTransaction = pipelineTransaction) =
@@ -910,8 +958,8 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
             AutomationCaptureRequestMapperImpl(), usage, settings, holds, clock)
 
     /** One scheduler tick after another, each followed by the capture worker running what was queued. */
-    private fun ticks(count: Int) = repeat(count) {
-        pipeline().advance()
+    private fun ticks(count: Int, settings: AutomationProperties = properties) = repeat(count) {
+        pipeline(settings).advance()
         capture.work()
     }
 
@@ -940,6 +988,9 @@ class AutomationPipelineServiceTest : AutomationDatabaseTest() {
     }
 
     private fun item(n: Int): AutomationItemEntity = items.findAll().single { it.signature == signature(n).value }
+
+    private fun marketAttempt(n: Int): CaptureAttemptRecord =
+        assertNotNull(capture.sessions.find(requireNotNull(item(n).captureSessionId)).marketAttempt)
 
     private fun operations(item: AutomationItemEntity): List<CaptureOperationRecord> =
         item.captureSessionId?.let { capture.store.operations(it) }.orEmpty()

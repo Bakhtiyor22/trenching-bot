@@ -38,8 +38,6 @@ trenching:
     capture-enabled: true
     poll-always: true
     wallet: 4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9
-    # Runaway guard, not a budget: the Helius free tier is about 1M credits a month, roughly 33,000 a day.
-    max-requests-per-24h: 100000
 
 marketdata:
   reference-rates:

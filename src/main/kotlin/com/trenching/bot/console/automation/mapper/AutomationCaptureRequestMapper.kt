@@ -1,10 +1,13 @@
 package com.trenching.bot.console.automation.mapper
 
+import com.trenching.bot.console.api.dto.CaptureAttemptRequest
 import com.trenching.bot.console.api.dto.CaptureBudget
 import com.trenching.bot.console.api.dto.CaptureCreateRequest
+import com.trenching.bot.console.api.dto.CaptureMarketSettings
 import com.trenching.bot.console.api.dto.CaptureOperationRequest
 import com.trenching.bot.console.api.dto.CaptureRecoveryConfig
 import com.trenching.bot.console.api.dto.CaptureWalletSettings
+import com.trenching.bot.console.capture.CaptureNames
 import org.mapstruct.Mapper
 import org.mapstruct.Mapping
 import org.mapstruct.MappingConstants
@@ -29,6 +32,12 @@ interface AutomationCaptureRequestMapper {
     @Mapping(target = "attach", ignore = true)
     @Mapping(target = "timeZone", ignore = true)
     fun session(requestId: String, wallet: CaptureWalletSettings, cutoffMode: String): CaptureCreateRequest
+
+    /** A new market attempt with the [market] settings of the one it replaces. */
+    @Mapping(target = "requestId", source = "requestId")
+    @Mapping(target = "stage", constant = CaptureNames.MARKET)
+    @Mapping(target = "market", source = "market")
+    fun marketAttempt(requestId: String, market: CaptureMarketSettings?): CaptureAttemptRequest
 
     /** An operation on the session's current attempt; only wallet and market operations take [recovery], and only market ones [maxTransactions]. */
     @Mapping(target = "requestId", source = "requestId")

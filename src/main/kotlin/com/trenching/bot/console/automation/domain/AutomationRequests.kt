@@ -7,6 +7,7 @@ object AutomationRequests {
     private val REQUEST_ID = Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
     private const val CAPTURE_PREFIX = "auto"
     private const val CANCEL_PREFIX = "cancel"
+    private const val MARKET_ATTEMPT = "market_attempt"
     private const val ITEM_ID_CHARACTERS = 24
     private const val MAX_LENGTH = 80
     private const val HASH_CHARACTERS = 32
@@ -20,6 +21,14 @@ object AutomationRequests {
      */
     fun capture(step: AutomationStep, itemId: String, attempt: Int, retries: Int): String =
         "$CAPTURE_PREFIX-${step.name.lowercase()}-${itemId.take(ITEM_ID_CHARACTERS)}-${attemptPart(attempt, retries)}"
+
+    /**
+     * The request id of the new market attempt an item's market step starts over on, `auto-market_attempt-<first 24 hex of the item
+     * id>-<attempt>` (with the retries as in [capture]); it is the same after a restart, so repeating the call returns the attempt
+     * the first one made.
+     */
+    fun marketAttempt(itemId: String, attempt: Int, retries: Int): String =
+        "$CAPTURE_PREFIX-$MARKET_ATTEMPT-${itemId.take(ITEM_ID_CHARACTERS)}-${attemptPart(attempt, retries)}"
 
     /** The request id that cancels the operation an item started for [step] and [attempt]; a repeat is the same control. */
     fun cancel(step: AutomationStep, itemId: String, attempt: Int, retries: Int): String =

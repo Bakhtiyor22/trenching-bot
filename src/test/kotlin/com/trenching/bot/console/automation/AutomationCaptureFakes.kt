@@ -57,12 +57,14 @@ import tools.jackson.module.kotlin.kotlinModule
 
 /**
  * A capture workflow where every step succeeds offline, unless the test queues a failure for that kind of command. Every stage
- * can start and the capture can export; [verdict] answers with [verdictClassification] and a qualification with
- * [qualifyClassification].
+ * can start and the capture can export, except a market attempt whose capture ended over cap, which inspects as the real
+ * inspection does: unusable, with the bound it listed under; [verdict] answers with [verdictClassification] and a qualification
+ * with [qualifyClassification].
  */
 class ScriptedCaptureWorkflow : CaptureWorkflow {
     val executed = mutableListOf<CaptureStepCommand>()
     private val failures = mutableMapOf<KClass<out CaptureStepCommand>, ArrayDeque<String>>()
+    private val marketCaptures = mutableMapOf<Path, MarketHistoryManifest>()
     var verdictClassification = CaseClassification.INCOMPLETE_CAPTURE
     var qualifyClassification = CaseClassification.QUALIFYING_DIP
 
@@ -81,7 +83,10 @@ class ScriptedCaptureWorkflow : CaptureWorkflow {
             is CaptureStepCommand.Inspect -> CaptureStepResult.Inspected(inspect(command.paths))
             is CaptureStepCommand.Wallet -> CaptureStepResult.Wallet(WalletHistoryCaptureResult(command.request.directory,
                 CaptureTokenFixtures.manifest(WalletHistoryScope.WALLET_TOKEN_ACCOUNT, CaptureTokenFixtures.MINT)))
-            is CaptureStepCommand.Markets -> CaptureStepResult.Markets(MarketHistoryCaptureResult(command.request.directory, marketManifest(command.request.maxTransactions)))
+            is CaptureStepCommand.Markets -> {
+                val manifest = marketManifest(command.request.maxTransactions).also { marketCaptures[command.request.directory] = it }
+                CaptureStepResult.Markets(MarketHistoryCaptureResult(command.request.directory, manifest))
+            }
             is CaptureStepCommand.Rates -> CaptureStepResult.Rates(ReferenceRateCaptureResult(command.directory,
                 ReferenceRateManifest(1, "2026-11-02T15:40:00Z", emptyList(), true)))
             is CaptureStepCommand.Export -> {
@@ -102,7 +107,13 @@ class ScriptedCaptureWorkflow : CaptureWorkflow {
         return overCap.copy(maxTransactions = maxTransactions, windows = overCap.windows.map { it.copy(selected = OVER_CAP_SELECTED) })
     }
 
-    override fun inspect(paths: CapturePaths): CaptureInspection = CaptureInspection(STARTABLE, STARTABLE, STARTABLE, canCalibrate = false, canExport = true)
+    override fun inspect(paths: CapturePaths): CaptureInspection {
+        val directory = paths.market
+        val overCap = directory?.let(marketCaptures::get)?.takeIf { manifest -> manifest.windows.any { it.coverage == MarketWindowCoverage.OVER_CAP } }
+        if (directory == null || overCap == null) return CaptureInspection(STARTABLE, STARTABLE, STARTABLE, canCalibrate = false, canExport = true)
+        return CaptureInspection(STARTABLE, OVER_CAP_STAGE, STARTABLE, canCalibrate = false, canExport = false,
+            marketCapture = MarketHistoryCaptureResult(directory, overCap))
+    }
 
     override fun verdict(inspection: CaptureInspection, datasetExported: Boolean): TargetTokenVerdict =
         CaptureTokenFixtures.inspectionOnly(verdictClassification, datasetExported)
@@ -111,6 +122,7 @@ class ScriptedCaptureWorkflow : CaptureWorkflow {
         const val EXPORTED = """{"schemaVersion":6}"""
         const val OVER_CAP_SELECTED = 14_593
         val STARTABLE = CaptureStageSummary(CaptureStageState.NOT_STARTED, canStart = true)
+        val OVER_CAP_STAGE = CaptureStageSummary(CaptureStageState.UNUSABLE, MarketWindowCoverage.OVER_CAP.name, requiresNewAttempt = true)
     }
 }
 

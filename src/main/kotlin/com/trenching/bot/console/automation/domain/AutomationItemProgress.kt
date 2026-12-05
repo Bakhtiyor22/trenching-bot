@@ -101,7 +101,8 @@ fun AutomationItemProgress.started(operationId: String): AutomationItemProgress 
 /**
  * A person retried this `FAILED` item: it goes on where it failed, with a fresh round of attempts and its evidence kept. A failed
  * sweep is swept again; a capture deleted from the console starts over from the session creation, since nothing is left to
- * resume; any other failed capture step runs again on its capture session. The item is due at once.
+ * resume; any other failed capture step runs again on its capture session (a market step over cap under a since raised bound on a
+ * new market attempt, see [com.trenching.bot.console.automation.application.AutomationPipelineService]). The item is due at once.
  */
 fun AutomationItemProgress.retried(now: Instant): AutomationItemProgress {
     check(state == AutomationItemState.FAILED) { "Only a failed item can be retried state=$state" }

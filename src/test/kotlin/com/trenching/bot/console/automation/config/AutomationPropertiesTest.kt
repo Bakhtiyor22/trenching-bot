@@ -46,10 +46,10 @@ class AutomationPropertiesTest {
         assertEquals(BigDecimal("1.5"), properties.captureMinSignalSol)
         assertEquals(300, properties.captureFeeMarginBps)
         assertEquals(2, properties.maxStepAttempts)
-        assertEquals(7500L, properties.maxRequestsPer24h)
+        assertEquals(200_000L, properties.maxRequestsPer24h)
         assertEquals(CaptureBudget(800, 104_857_600, 10), properties.captureBudget())
-        assertEquals(CaptureRecoveryConfig(2400, 314_572_800, 3), properties.captureRecovery())
-        assertEquals(4000, properties.marketMaxTransactions)
+        assertEquals(CaptureRecoveryConfig(6000, 314_572_800, 8), properties.captureRecovery())
+        assertEquals(10_000, properties.marketMaxTransactions)
         assertEquals(SweepPlans.DECU_SWEEP_1, properties.activePlan())
         assertEquals(listOf(7, 10), listOf(properties.evaluationWindowSessions, properties.minSignals))
         assertEquals(0, properties.minNetPnlSol.signum())
@@ -57,57 +57,66 @@ class AutomationPropertiesTest {
         assertEquals(LocalTime.NOON, properties.tradingDayStart)
         assertEquals(31, properties.backfillMaxDays)
         assertEquals(20_000L, properties.backfillMaxRequests)
-        assertEquals(2600L, properties.backfillReserveRequests)
+        assertEquals(6200L, properties.backfillReserveRequests)
     }
 
     @Test
     fun `the backfill rules follow the properties, and the capture minimum is the filter's`() {
-        val rules = bind(mapOf("backfill-max-days" to "10", "backfill-max-requests" to "3000", "capture-min-signal-sol" to "1.2")).backfillRules()
+        val rules = bind(mapOf("backfill-max-days" to "10", "backfill-max-requests" to "7000", "capture-min-signal-sol" to "1.2")).backfillRules()
 
         assertEquals(10, rules.maxDays)
-        assertEquals(3000L, rules.maxRequests)
+        assertEquals(7000L, rules.maxRequests)
         assertEquals(java.math.BigInteger.valueOf(1_200_000_000), rules.captureMinLamports)
         assertEquals(TradingCalendar(LocalTime.NOON, ZoneOffset.ofHours(5)), rules.calendar)
     }
 
     @Test
     fun `the reserve must cover one recovery allowance and one discovery tick, and stay below the cap`() {
-        assertEquals(2510L, bind(mapOf("backfill-reserve-requests" to "2510")).backfillReserveRequests, "2,400 + 5 pages of 22")
-        assertTrue(failure(mapOf("backfill-reserve-requests" to "2509")).contains("backfill-reserve-requests"))
-        assertEquals(2532L, bind(mapOf("max-discovery-pages" to "6", "backfill-reserve-requests" to "2532")).backfillReserveRequests)
-        assertTrue(failure(mapOf("max-discovery-pages" to "6", "backfill-reserve-requests" to "2531")).contains("backfill-reserve-requests"))
-        assertTrue(failure(mapOf("backfill-reserve-requests" to "7500")).contains("backfill-reserve-requests"))
+        assertEquals(6110L, bind(mapOf("backfill-reserve-requests" to "6110")).backfillReserveRequests, "6,000 + 5 pages of 22")
+        assertTrue(failure(mapOf("backfill-reserve-requests" to "6109")).contains("backfill-reserve-requests"))
+        assertEquals(6132L, bind(mapOf("max-discovery-pages" to "6", "backfill-reserve-requests" to "6132")).backfillReserveRequests)
+        assertTrue(failure(mapOf("max-discovery-pages" to "6", "backfill-reserve-requests" to "6131")).contains("backfill-reserve-requests"))
+        assertTrue(failure(mapOf("backfill-reserve-requests" to "200000")).contains("backfill-reserve-requests"))
     }
 
     @Test
     fun `the reserve must leave a backfill room under the cap for its first discovery page and one recovery allowance`() {
-        assertEquals(5078L, bind(mapOf("backfill-reserve-requests" to "5078")).backfillReserveRequests, "7,500 - 2,400 - 22")
-        val error = failure(mapOf("backfill-reserve-requests" to "5079"))
-        assertTrue(error.contains("backfill-reserve-requests") && error.contains("5078"), error)
-        val oldCap = failure(mapOf("max-requests-per-24h" to "5000"))
-        assertTrue(oldCap.contains("backfill-reserve-requests") && oldCap.contains("2578"), oldCap)
+        assertEquals(193_978L, bind(mapOf("backfill-reserve-requests" to "193978")).backfillReserveRequests, "200,000 - 6,000 - 22")
+        val error = failure(mapOf("backfill-reserve-requests" to "193979"))
+        assertTrue(error.contains("backfill-reserve-requests") && error.contains("193978"), error)
+        val smallCap = failure(mapOf("max-requests-per-24h" to "12000"))
+        assertTrue(smallCap.contains("backfill-reserve-requests") && smallCap.contains("5978"), smallCap)
     }
 
     @Test
     fun `the largest backfill budget must pay for a capturing backfill's first operation and discovery page`() {
-        assertEquals(2422L, bind(mapOf("backfill-max-requests" to "2422")).backfillRules().captureMinBudget, "2,400 recovery + one page of 22")
-        assertTrue(failure(mapOf("backfill-max-requests" to "2421")).contains("backfill-max-requests"))
+        assertEquals(6022L, bind(mapOf("backfill-max-requests" to "6022")).backfillRules().captureMinBudget, "6,000 recovery + one page of 22")
+        assertTrue(failure(mapOf("backfill-max-requests" to "6021")).contains("backfill-max-requests"))
     }
 
     @Test
     fun `the market transaction bound must fit the market step's whole request allowance, every attempt's recovery`() {
-        val error = failure(mapOf("market-max-transactions" to "4801"))
+        val error = failure(mapOf("market-max-transactions" to "12001"))
 
-        assertTrue(error.contains("market-max-transactions") && error.contains("4800"), error)
-        assertEquals(4800, bind(mapOf("market-max-transactions" to "4800")).marketMaxTransactions)
-        assertEquals(7200, bind(mapOf("market-max-transactions" to "7200", "max-step-attempts" to "3")).marketMaxTransactions)
+        assertTrue(error.contains("market-max-transactions") && error.contains("12000"), error)
+        assertEquals(12_000, bind(mapOf("market-max-transactions" to "12000")).marketMaxTransactions)
+        assertEquals(18_000, bind(mapOf("market-max-transactions" to "18000", "max-step-attempts" to "3")).marketMaxTransactions)
     }
 
     @Test
     fun `the default market bound needs the doubled recovery allowance`() {
-        val error = failure(mapOf("market-max-transactions" to "4000", "recovery.requests" to "1200"))
+        val error = failure(mapOf("market-max-transactions" to "10000", "recovery.requests" to "3000"))
 
-        assertTrue(error.contains("market-max-transactions") && error.contains("2400"), error)
+        assertTrue(error.contains("market-max-transactions") && error.contains("6000"), error)
+    }
+
+    @Test
+    fun `a market operation's allowance is only what its recovery attempts of one operation budget each can spend`() {
+        val error = failure(mapOf("recovery.attempts" to "3"))
+
+        assertTrue(error.contains("market-max-transactions") && error.contains("4800"), error)
+        assertEquals(10_000, bind(mapOf("recovery.attempts" to "7")).marketMaxTransactions, "7 x 800 = 5,600 a step attempt, 11,200 in all")
+        assertEquals(4800, bind(mapOf("recovery.attempts" to "3", "market-max-transactions" to "4800")).marketMaxTransactions)
     }
 
     @Test
@@ -145,14 +154,14 @@ class AutomationPropertiesTest {
             "enabled" to "true", "wallet" to WALLET, "zone" to "+05:00", "poll-from" to "18:00", "poll-to" to "05:00",
             "tick-interval" to "1m", "discovery-interval" to "10m", "initial-lookback" to "PT12H", "session-idle" to "60m",
             "market-delay" to "35m", "capture-min-signal-sol" to "1.5", "operation-budget.requests" to "300",
-            "operation-budget.timeout" to "5m", "recovery.attempts" to "4", "recovery.bytes" to "200MB",
+            "operation-budget.timeout" to "5m", "recovery.attempts" to "4", "recovery.bytes" to "200MB", "market-max-transactions" to "2400",
         ))
 
         assertEquals(WALLET, properties.walletAddress().value)
         assertEquals(LocalTime.of(5, 0), properties.pollTo)
         assertEquals(Duration.ofHours(12), properties.initialLookback)
         assertEquals(CaptureBudget(300, 104_857_600, 5), properties.captureBudget())
-        assertEquals(CaptureRecoveryConfig(2400, 209_715_200, 4), properties.captureRecovery())
+        assertEquals(CaptureRecoveryConfig(6000, 209_715_200, 4), properties.captureRecovery())
     }
 
     @Test

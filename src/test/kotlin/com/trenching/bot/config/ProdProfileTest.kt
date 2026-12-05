@@ -43,7 +43,7 @@ class ProdProfileTest {
         assertEquals("true", environment.getProperty("trenching.automation.capture-enabled"))
         assertEquals("true", environment.getProperty("trenching.automation.poll-always"))
         assertEquals(DECU_WALLET, environment.getProperty("trenching.automation.wallet"))
-        assertEquals("100000", environment.getProperty("trenching.automation.max-requests-per-24h"))
+        assertEquals("200000", environment.getProperty("trenching.automation.max-requests-per-24h"))
         assertEquals("true", environment.getProperty("marketdata.reference-rates.enabled"))
         assertEquals(BINANCE_MIRROR, environment.getProperty("marketdata.reference-rates.base-url"))
         assertEquals("/data", environment.getProperty("management.health.diskspace.path"))

@@ -279,8 +279,7 @@ class CaptureOperationService(private val store: CaptureFileStore, private val w
      */
     private fun marketTransactionBound(session: CaptureSessionRecord, request: CaptureOperationRequest): Int? {
         if (request.step != CaptureNames.MARKET) return null
-        val listed = session.inspection?.marketSummary?.get(CaptureValidation.MAX_TRANSACTIONS)?.toIntOrNull()
-        return listed ?: request.maxTransactions ?: marketSettings(session).maxTransactions
+        return CaptureMarketListing.listedBound(session.inspection) ?: request.maxTransactions ?: marketSettings(session).maxTransactions
     }
     private fun marketSettings(session: CaptureSessionRecord): CaptureMarketSettings =
         requireNotNull(store.attempt(session.id, requireNotNull(session.marketAttemptId)).market) { "Market attempt has no settings sessionId=${session.id}" }

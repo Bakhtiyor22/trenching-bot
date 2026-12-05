@@ -805,7 +805,7 @@ class AutomationControllerTest : AutomationDatabaseTest() {
         assertEquals(EVENING.minus(Duration.ofHours(12)).toString(), body["coveredFrom"].asString())
         assertEquals(123, body["watermark"]["slot"].asLong())
         assertEquals(42, body["requestsLast24h"].asLong())
-        assertEquals(7500, body["maxRequestsPer24h"].asLong())
+        assertEquals(200_000, body["maxRequestsPer24h"].asLong())
         assertEquals("tonight", body["openSessionId"].asString())
         assertEquals("decu-sweep-1", body["sweepPlanId"].asString())
         assertEquals("1.5", body["captureMinSignalSol"].asString(), "the capture filter, the least minimum signal size a variation may have")
@@ -839,7 +839,7 @@ class AutomationControllerTest : AutomationDatabaseTest() {
         assertEquals("2026-10-29T07:00:00Z", created["rangeStart"].asString())
         assertEquals("2026-10-31T07:00:00Z", created["rangeEnd"].asString())
         assertEquals(false, created["dryRun"].asBoolean())
-        assertEquals(5000, created["requestBudget"].asLong())
+        assertEquals(7000, created["requestBudget"].asLong())
         assertEquals(0, created["requestsSpent"].asLong())
         assertEquals(0, created["itemCounts"]["DISCOVERED"].asInt())
         assertEquals(true, created["minSignalLamports"].isNull)
@@ -979,7 +979,7 @@ class AutomationControllerTest : AutomationDatabaseTest() {
         fromDay: String = "2026-10-29",
         toDay: String = "2026-10-30",
         dryRun: Boolean = false,
-        budget: String = "5000",
+        budget: String = "7000",
         extra: String = "",
     ) = post("/api/automation/backfills").contentType(MediaType.APPLICATION_JSON)
         .content("""{"requestId":"$requestId","fromDay":"$fromDay","toDay":"$toDay","dryRun":$dryRun,"requestBudget":$budget$extra}""")

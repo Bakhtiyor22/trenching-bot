@@ -32,6 +32,14 @@ class AutomationRequestsTest {
     }
 
     @Test
+    fun `a new market attempt's request id names the item, its retries and attempt, and passes the request id rule`() {
+        assertEquals("auto-market_attempt-$item24-r1-1", AutomationRequests.marketAttempt(itemId, attempt = 1, retries = 1))
+        val longest = AutomationRequests.marketAttempt(itemId, attempt = 99, retries = 999)
+
+        assertEquals(longest, AutomationRequests.requireRequestId(longest))
+    }
+
+    @Test
     fun `a day retry derives one request id per item from the day's request id`() {
         assertEquals("day-1-$item24", AutomationRequests.dayItem("day-1", itemId))
         assertEquals("d".repeat(55) + "-$item24", AutomationRequests.dayItem("d".repeat(55), itemId), "exactly 80 characters stays readable")

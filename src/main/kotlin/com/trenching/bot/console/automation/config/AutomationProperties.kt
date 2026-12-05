@@ -35,7 +35,7 @@ import org.springframework.util.unit.DataSize
  * discovery only. [operationBudget] and [recovery] are sent with each wallet and market operation automation starts and must
  * pass the capture console's own bounds for both. [marketMaxTransactions] is the most trades a buy's market window may list: a
  * busier window ends over cap after its listing, before any trade is fetched, and the bound stays within what the market step's
- * attempts may spend. Startup fails on any value out of bounds, naming the property.
+ * attempts may spend ([marketStepRequests]). Startup fails on any value out of bounds, naming the property.
  *
  * [pollAlways] makes scheduled discovery scan at every interval; otherwise it scans inside [pollFrom]-[pollTo] only. A trading day
  * starts at [tradingDayStart] in [zone]. [evaluationWindowSessions], kept under its original name, is the number of trading days
@@ -64,17 +64,17 @@ class AutomationProperties(
     val captureMinSignalSol: BigDecimal = BigDecimal("1.5"),
     val captureFeeMarginBps: Int = 300,
     val maxStepAttempts: Int = 2,
-    val maxRequestsPer24h: Long = 7500,
+    val maxRequestsPer24h: Long = 200_000,
     val operationBudget: OperationBudget = OperationBudget(),
     val recovery: Recovery = Recovery(),
-    val marketMaxTransactions: Int = 4000,
+    val marketMaxTransactions: Int = 10_000,
     val sweepPlan: String = SweepPlans.DECU_SWEEP_1.id,
     val evaluationWindowSessions: Int = 7,
     val minSignals: Int = 10,
     val minNetPnlSol: BigDecimal = BigDecimal.ZERO,
     val backfillMaxDays: Int = 31,
     val backfillMaxRequests: Long = 20_000,
-    val backfillReserveRequests: Long = 2600,
+    val backfillReserveRequests: Long = 6200,
 ) {
     init {
         require(!enabled || wallet != null) { "$PREFIX.wallet is required when $PREFIX.enabled is true" }
@@ -103,7 +103,8 @@ class AutomationProperties(
         requireCaptureBounds("market-max-transactions") { CaptureValidation.marketTransactions(marketMaxTransactions) }
         require(marketMaxTransactions <= marketStepRequests()) {
             "$PREFIX.market-max-transactions must be at most ${marketStepRequests()}, the market step's whole request allowance " +
-                "(recovery.requests times max-step-attempts), so a window within the bound can be fetched"
+                "(recovery.requests, or recovery.attempts times operation-budget.requests if smaller, times max-step-attempts), " +
+                "so a window within the bound can be fetched"
         }
         activePlan().requireCaptureMinimumWithin(captureMinSignalSol)
         require(evaluationWindowSessions in 1..MAX_WINDOW_SESSIONS) { "$PREFIX.evaluation-window-sessions (trading days) must be between 1 and $MAX_WINDOW_SESSIONS" }
@@ -171,8 +172,12 @@ class AutomationProperties(
     /** [recovery] in the capture console's request shape. */
     fun captureRecovery(): CaptureRecoveryConfig = CaptureRecoveryConfig(recovery.requests, recovery.bytes.toBytes(), recovery.attempts)
 
-    /** The most one item's market step may spend: one [recovery] allowance for each of its [maxStepAttempts]. */
-    private fun marketStepRequests(): Long = recovery.requests.toLong() * maxStepAttempts
+    /**
+     * The most one item's market step may spend: for each of its [maxStepAttempts], one operation's [recovery] allowance, as far as
+     * its [Recovery.attempts] runs of one [operationBudget] each can reach.
+     */
+    private fun marketStepRequests(): Long =
+        minOf(recovery.requests.toLong(), recovery.attempts.toLong() * operationBudget.requests) * maxStepAttempts
 
     private fun requireWithin(name: String, value: Duration, min: Duration, max: Duration) =
         require(value >= min && value <= max) { "$PREFIX.$name must be between $min and $max" }
@@ -193,11 +198,14 @@ class AutomationProperties(
         val timeout: Duration = Duration.ofMinutes(10),
     )
 
-    /** A wallet or market operation's automatic recovery: cumulative [requests] and [bytes] over at most [attempts] attempts. */
+    /**
+     * A wallet or market operation's automatic recovery: cumulative [requests] and [bytes] over at most [attempts] attempts, each
+     * run under one [OperationBudget].
+     */
     data class Recovery(
-        val requests: Int = 2400,
+        val requests: Int = 6000,
         val bytes: DataSize = DataSize.ofMegabytes(300),
-        val attempts: Int = CaptureRecoveryConfig.DEFAULT_MAX_ATTEMPTS,
+        val attempts: Int = 8,
     )
 
     companion object {

@@ -22,7 +22,7 @@ object AutomationFailures {
 
     /**
      * The capture console's code for a market window that lists more trades than `market-max-transactions`: none were fetched, and
-     * another attempt lists the same trades under the same bound.
+     * another attempt lists the same trades under the same bound; only a retry after the bound was raised can capture it.
      */
     val OVER_CAP: String = MarketWindowCoverage.OVER_CAP.name
 

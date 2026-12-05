@@ -27,6 +27,7 @@ import com.trenching.bot.console.automation.domain.waitingUntil
 import com.trenching.bot.console.automation.mapper.AutomationCaptureRequestMapper
 import com.trenching.bot.console.capture.CaptureCatalogService
 import com.trenching.bot.console.capture.CaptureDefaults
+import com.trenching.bot.console.capture.CaptureMarketListing
 import com.trenching.bot.console.capture.CaptureNames
 import com.trenching.bot.console.capture.CaptureOperationRecord
 import com.trenching.bot.console.capture.CaptureOperationService
@@ -58,7 +59,8 @@ import org.springframework.stereotype.Service
  * leaves `backfill-reserve-requests` of it free) and, for a backfill's item, its backfill's own request budget: an item the budget cannot cover ends `FAILED` with `BACKFILL_BUDGET` (a retried item is exempt). Each item is handled on its own: an unexpected failure is logged and the tick goes on.
  *
  * A market operation lists under `market-max-transactions`: a window holding more trades ends it `OVER_CAP` before any is fetched,
- * and the item fails at once, since another attempt lists the same trades.
+ * and the item fails at once, since another attempt lists the same trades. Once the bound has been raised, a person's retry of
+ * such an item starts its market step over on a new market attempt, which lists under the new bound.
  *
  * The capture console's refusals: `CAPTURE_BUSY`, `NOT_CONFIGURED` and `RPC_CREDITS_EXHAUSTED` (no RPC account has credits) leave the item waiting with no attempt charged;
  * `CAPTURE_NOT_FOUND`, a capture session or operation deleted from the console, fails the item
@@ -181,7 +183,30 @@ class AutomationPipelineService(
         }
         tally.admitted(AutomationHoldKind.REQUEST_CAP, context)
         if (backfill) tally.admitted(AutomationHoldKind.BACKFILL_RESERVE, context)
+        if (step == AutomationStep.MARKET) startedOnNewMarketAttempt(item, now)?.let { return it }
         return startedAdmitted(item, step, properties.captureRecovery(), now, tally)
+    }
+
+    /**
+     * A market attempt whose window ended over cap under a smaller bound than `market-max-transactions` (the bound was raised before
+     * a person retried the item) cannot list again under the new one, so the step starts over on a new market attempt with the same
+     * settings; its inspection occupies the capture worker, and the market operation starts on a later tick. Under the configured
+     * bound the attempt stays: another one would list the same trades. Returns null when the step stays on its attempt.
+     */
+    private fun startedOnNewMarketAttempt(item: AutomationDueItem, now: Instant): AutomationStepOutcome? {
+        val session = captureSessions.find(captureSession(item))
+        val listed = CaptureMarketListing.listedBound(session.inspection)
+        if (session.inspection?.market?.reason != AutomationFailures.OVER_CAP || listed == null || listed >= properties.marketMaxTransactions) return null
+        val requestId = AutomationRequests.marketAttempt(item.id, item.progress.currentAttempt, item.progress.retries)
+        try {
+            captureSessions.newAttempt(session.id, requests.marketAttempt(requestId, session.marketAttempt?.market))
+        } catch (e: CaptureRequestException) {
+            return refused(item, e, now)
+        }
+        LogLine("Buy's market step starts over on a new market attempt: its window was over the smaller bound it was listed under.")
+            .field("listedBound", listed).field("maxTransactions", properties.marketMaxTransactions)
+            .field("itemId", item.id).field("mint", item.mint).field("wallet", item.wallet).info(log)
+        return AutomationStepOutcome.OperationStarted
     }
 
     /** Ends the item `FAILED` with `BACKFILL_BUDGET`; the backfill says once that its budget is spent, when its first item is stopped. */

@@ -65,24 +65,28 @@ trenching:
     capture-min-signal-sol: 1.5
     capture-fee-margin-bps: 300
     max-step-attempts: 2
-    max-requests-per-24h: 7500
+    # Runaway guard over the rolling 24 hours, not a budget: a Helius free tier account has about 1M credits a month, roughly
+    # 33,000 a day, and a market capture of up to market-max-transactions trades spends about one request per trade.
+    max-requests-per-24h: 200000
     operation-budget:
       requests: 800
       bytes: 100MB
       timeout: 10m
+    # One operation runs at most attempts times under operation-budget, so attempts x operation-budget.requests reaches requests.
     recovery:
-      requests: 2400
+      requests: 6000
       bytes: 300MB
-      attempts: 3
-    # A buy whose 30-minute market window lists more trades fails OVER_CAP before any is fetched; at most recovery.requests x max-step-attempts.
-    market-max-transactions: 4000
+      attempts: 8
+    # A buy whose 30-minute market window lists more trades fails OVER_CAP before any is fetched; at most what one market step
+    # may spend: the smaller of recovery.requests and recovery.attempts x operation-budget.requests, times max-step-attempts.
+    market-max-transactions: 10000
     sweep-plan: decu-sweep-1
     evaluation-window-sessions: 7
     min-signals: 10
     min-net-pnl-sol: 0
     backfill-max-days: 31
     backfill-max-requests: 20000
-    backfill-reserve-requests: 2600
+    backfill-reserve-requests: 6200
 
 # Provider pacing is shared by every capture and discovery against the same RPC endpoint in this process. The Helius free tier
 # refused requests at 4 in flight and 8 starts a second (hundreds of 429s a day); 2 in flight and a start every 250 ms
