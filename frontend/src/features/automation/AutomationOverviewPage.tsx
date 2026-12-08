@@ -287,7 +287,7 @@ function Overview({ status }: { status: AutomationStatus }) {
           const items = days.data!.items;
           const all = evaluations.data!;
           const todaySummary = items.find((d) => d.day === today && d.buys > 0) ?? null;
-          // The labels with rows in the range, in plan order: an archived variation keeps its past days.
+          // The labels with rows in the range, in plan order: a passive variation keeps its past days.
           const labels = book.order(all.map((e) => e.label));
           const baseline = book.baseline ?? labels[0] ?? null;
           const variation = params.get('variation') ?? baseline;
@@ -403,8 +403,8 @@ function Overview({ status }: { status: AutomationStatus }) {
                     <Section
                       title={
                         !baseline || selected === baseline
-                          ? `Trend · the default${baseline ? ` (${book.name(baseline)})` : ''} with the other variations as context`
-                          : `Trend · ${book.name(selected)} against the default (${book.name(baseline)})`
+                          ? `Trend · the default${baseline ? ` (${baseline})` : ''} with the other variations as context`
+                          : `Trend · ${selected} against the default (${baseline})`
                       }
                       hint="Worst-case net P&L of the 7 trading days ending each day. Success needs it above the 0 SOL line with at least 10 signals."
                     >

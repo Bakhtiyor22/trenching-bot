@@ -50,7 +50,7 @@ class AutomationDaySeed(
         }
     }
 
-    /** Removes [label]'s rows on the buys of [dates], as the sweep writes none for a label archived before those days. */
+    /** Removes [label]'s rows on the buys of [dates], as the sweep writes none for a label passive before those days. */
     fun withoutRuns(label: String, vararg dates: String) {
         val ofDays = dates.map { "session-$it" }.toSet()
         sweepRuns.deleteAll(sweepRuns.findAll().filter { it.label == label && it.sessionId in ofDays })

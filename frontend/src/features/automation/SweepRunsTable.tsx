@@ -287,7 +287,7 @@ export function SweepRunsView({
   const inEffect = [
     tab !== 'all' ? STATUS_LABELS[tab] : null,
     outcome ? `outcome ${outcomeLabel(outcome)}` : null,
-    !fixedLabel && variation ? `variation ${book.name(variation)}` : null,
+    !fixedLabel && variation ? `variation ${variation}` : null,
     sessionId ? 'one session' : null,
     fromDay ? `from ${fromDay}` : null,
     toDay ? `to ${toDay}` : null,
@@ -331,7 +331,7 @@ export function SweepRunsView({
             onChange={(v) => set(RUN_FILTER_KEYS.variation, v)}
             data={book.variations.map((v) => ({
               value: v.label,
-              label: `${variationName(book, v.label)}${v.state === 'ARCHIVED' ? ' (archived)' : ''}`,
+              label: `${variationName(book, v.label)}${v.state === 'PASSIVE' ? ' (passive)' : ''}`,
             }))}
             clearable
             searchable

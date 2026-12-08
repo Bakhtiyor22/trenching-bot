@@ -20,9 +20,10 @@ import { runPreset } from './setupHandlers';
 /**
  * Offline automation data on trading days (12:00 → 12:00 UTC+5): live discovery covering 17 Oct to today (Mon 2 Nov,
  * open), a capturing backfill of 6–9 Oct, a finished dry run and two ended backfills. Decu's buys, the variations of
- * `decu-sweep-1` (V00–V09 seeded; V07 archived on 29 Oct and replaced by V10) replayed on every replayed buy while
- * active, and day rows computed on read with the backend's rules (a 7-day window, PENDING while a day of it is
- * incomplete, a variation's rows only for the days of its life). Deterministic, so tests and screenshots are stable.
+ * `decu-sweep-1` (V00–V09 seeded; V07 made passive by an edit on 29 Oct that saved V10, V10 by an edit on 30 Oct
+ * stored under the legacy dotted label V07.2; V05 passive from 11 to 15 Oct and active again since) replayed on every
+ * replayed buy while active, and day rows computed on read with the backend's rules (a 7-day window, PENDING while a
+ * day of it is incomplete, a variation's rows only for the days its active spans cover). Deterministic, so tests and screenshots are stable.
  */
 
 export const MOCK_ZONE = '+05:00';
@@ -31,14 +32,19 @@ export const MOCK_PLAN = 'decu-sweep-1';
 export const MOCK_WALLET = '4Kq2DecuWa11etAddre55xxxxxxxxxxxxxxxxx9xPd';
 /** The seeded variations. */
 export const MOCK_LABELS = ['V00', 'V01', 'V02', 'V03', 'V04', 'V05', 'V06', 'V07', 'V08', 'V09'];
-/** The archived variation of the fixtures, its replacement, and when the edit happened (29 Oct, 15:00 UTC+5). */
-export const MOCK_ARCHIVED_LABEL = 'V07';
-/** V07's first edit, under a legacy label from before names (as on the server): it is named V07.1. */
+/** The baseline: always active, never edited or made passive. */
+export const MOCK_BASELINE_LABEL = 'V00';
+/** The variation an edit made passive, the one it saved (seq 10), and when the edit happened (29 Oct, 15:00 UTC+5). */
+export const MOCK_PASSIVE_LABEL = 'V07';
 export const MOCK_REPLACEMENT_LABEL = 'V10';
 export const MOCK_EDIT_AT = '2026-10-29T10:00:00.000Z';
-/** V10's edit, stored under its name as every edit is now: a dotted label. */
+/** V10's edit, stored under a legacy dotted label (seq 11), as edits were between 26 Nov and 8 Dec. */
 export const MOCK_DOTTED_LABEL = 'V07.2';
 export const MOCK_SECOND_EDIT_AT = '2026-10-30T10:00:00.000Z';
+/** A variation that was passive for a while and active again: one earlier span, ended 11 Oct, current from 15 Oct. */
+export const MOCK_REACTIVATED_LABEL = 'V05';
+export const MOCK_DEACTIVATED_AT = '2026-10-11T07:00:00.000Z';
+export const MOCK_REACTIVATED_AT = '2026-10-15T07:00:00.000Z';
 /** Today's trading day; the tests pin the clock inside it. */
 export const MOCK_TODAY = '2026-11-02';
 const LIVE_NIGHTS = 17;
@@ -192,27 +198,6 @@ const labelSeed = (label: string) => {
   return revision === undefined ? Number(line) : 1000 + Number(line) * 100 + Number(revision);
 };
 
-const NAME = /^V(\d+)(?:\.(\d+))?$/;
-
-/** A name's line number and revision, for ordering: V03.2 → [3, 2]; anything else sorts last. */
-function nameRank(name: string): [number, number] {
-  const match = NAME.exec(name);
-  return match ? [Number(match[1]), Number(match[2] ?? 0)] : [Number.MAX_SAFE_INTEGER, 0];
-}
-
-/** The API's order: by line number, then revision (V00, V01, V01.1, V02, …). */
-export function compareNames(a: string, b: string): number {
-  const [la, ra] = nameRank(a);
-  const [lb, rb] = nameRank(b);
-  return la - lb || ra - rb || a.localeCompare(b);
-}
-
-/** The name of a variation that replaces `replaced`: the next revision of its line (V07 → V07.1, V07.1 → V07.2). */
-export function nextRevisionName(replaced: Pick<AutomationVariation, 'label' | 'name'>): string {
-  const match = NAME.exec(replaced.name ?? replaced.label);
-  return match ? `V${match[1]}.${Number(match[2] ?? 0) + 1}` : `${replaced.label}.1`;
-}
-
 /** The configuration properties of `ConfigResponse`, in its order; the percent twins are left out. */
 export const CONFIG_PROPERTIES = [
   'strategyName',
@@ -280,7 +265,7 @@ export function mockVariation(
   return {
     planId: MOCK_PLAN,
     label,
-    name: label,
+    seq: Number(/^V(\d+)$/.exec(label)?.[1] ?? 0),
     state: 'ACTIVE',
     config,
     differsFromAgreed: differingProperties(config, MOCK_AGREED_CONFIG),
@@ -288,7 +273,8 @@ export function mockVariation(
     replacesLabel: null,
     replacedByLabel: null,
     activeFrom: null,
-    archivedAt: null,
+    passiveSince: null,
+    earlierSpans: [],
     createdAt: '2026-10-17T07:00:00.000Z',
     ...partial,
   };
@@ -300,28 +286,33 @@ function seedVariations(): AutomationVariation[] {
     ...VARIATION_CHANGES[label],
   });
   const seeded = MOCK_LABELS.map((label) =>
-    label === MOCK_ARCHIVED_LABEL
+    label === MOCK_PASSIVE_LABEL
       ? mockVariation(label, configOf(label), {
-          state: 'ARCHIVED',
-          archivedAt: MOCK_EDIT_AT,
+          state: 'PASSIVE',
+          passiveSince: MOCK_EDIT_AT,
           replacedByLabel: MOCK_REPLACEMENT_LABEL,
         })
-      : mockVariation(label, configOf(label)),
+      : label === MOCK_REACTIVATED_LABEL
+        ? mockVariation(label, configOf(label), {
+            activeFrom: MOCK_REACTIVATED_AT,
+            earlierSpans: [{ activeFrom: null, activeTo: MOCK_DEACTIVATED_AT }],
+          })
+        : mockVariation(label, configOf(label)),
   );
   const replacement = mockVariation(MOCK_REPLACEMENT_LABEL, configOf(MOCK_REPLACEMENT_LABEL), {
-    name: 'V07.1',
-    state: 'ARCHIVED',
-    replacesLabel: MOCK_ARCHIVED_LABEL,
+    state: 'PASSIVE',
+    replacesLabel: MOCK_PASSIVE_LABEL,
     replacedByLabel: MOCK_DOTTED_LABEL,
     changedFromReplaced: differingProperties(
       configOf(MOCK_REPLACEMENT_LABEL),
-      configOf(MOCK_ARCHIVED_LABEL),
+      configOf(MOCK_PASSIVE_LABEL),
     ),
     activeFrom: MOCK_EDIT_AT,
-    archivedAt: MOCK_SECOND_EDIT_AT,
+    passiveSince: MOCK_SECOND_EDIT_AT,
     createdAt: MOCK_EDIT_AT,
   });
   const dotted = mockVariation(MOCK_DOTTED_LABEL, configOf(MOCK_DOTTED_LABEL), {
+    seq: 11,
     replacesLabel: MOCK_REPLACEMENT_LABEL,
     changedFromReplaced: differingProperties(
       configOf(MOCK_DOTTED_LABEL),
@@ -330,22 +321,32 @@ function seedVariations(): AutomationVariation[] {
     activeFrom: MOCK_SECOND_EDIT_AT,
     createdAt: MOCK_SECOND_EDIT_AT,
   });
-  return [...seeded, replacement, dotted].sort((a, b) => compareNames(a.name!, b.name!));
+  return [...seeded, replacement, dotted].sort((a, b) => a.seq - b.seq);
+}
+
+/** Every span `variation` was active, oldest first; `to` null while it is still active. */
+function spansOf(
+  variation: AutomationVariation,
+): Array<{ from: string | null; to: string | null }> {
+  return [
+    ...variation.earlierSpans.map((s) => ({ from: s.activeFrom, to: s.activeTo })),
+    { from: variation.activeFrom, to: variation.passiveSince },
+  ];
 }
 
 /** True when `variation` was active at `at`, so a buy captured then is swept under it. */
 export function activeAt(variation: AutomationVariation, at: number): boolean {
-  return (
-    (variation.activeFrom == null || Date.parse(variation.activeFrom) <= at) &&
-    (variation.archivedAt == null || at < Date.parse(variation.archivedAt))
+  return spansOf(variation).some(
+    ({ from, to }) =>
+      (from == null || Date.parse(from) <= at) && (to == null || at < Date.parse(to)),
   );
 }
 
-/** Plan Rule 9: a variation has a row for `day` iff its life covers the day, the archive day included. */
+/** Plan Rule 12: a variation has a row for `day` iff one of its active spans covers the day, both ends included. */
 export function livesOn(variation: AutomationVariation, day: string): boolean {
-  return (
-    (variation.activeFrom == null || mockDayOf(variation.activeFrom) <= day) &&
-    (variation.archivedAt == null || day <= mockDayOf(variation.archivedAt))
+  return spansOf(variation).some(
+    ({ from, to }) =>
+      (from == null || mockDayOf(from) <= day) && (to == null || day <= mockDayOf(to)),
   );
 }
 

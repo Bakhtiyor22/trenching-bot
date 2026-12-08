@@ -415,12 +415,12 @@ describe('RunsPage columns', () => {
     ).toHaveAttribute('href', `/automation/variations/${newest.variations![0]}`);
     const shared = rowOf(table, listedRuns[1]!.id);
     expect(within(shared).getAllByRole('link', { name: /^Open variation/ })).toHaveLength(2);
-    // The legacy label V10 shows by its name, V07.1, and says it is archived; it still links by its label.
+    // The legacy label V10 shows as stored and says it is passive.
     expect(SHARED_LABEL).toBe('V10');
     expect(
-      within(shared).getByRole('link', { name: 'Open variation V07.1, archived' }),
+      within(shared).getByRole('link', { name: 'Open variation V10, passive' }),
     ).toHaveAttribute('href', '/automation/variations/V10');
-    expect(within(shared).getByText('archived')).toBeInTheDocument();
+    expect(within(shared).getByText('passive')).toBeInTheDocument();
   });
 
   it('links a V03 run to the V03 page', async () => {
@@ -738,13 +738,13 @@ describe('RunsPage review fixes', () => {
 describe('RunsPage variation filter', () => {
   afterEach(() => server.events.removeAllListeners());
 
-  it('lists every variation by name, archived ones marked, and keeps the choice in the URL and the request', async () => {
+  it('lists every variation by label, passive ones marked, and keeps the choice in the URL and the request', async () => {
     const requests = recordRequests();
     const { user, router } = renderRuns();
     await screen.findByRole('table');
     const select = await screen.findByRole('combobox', { name: 'Filter by variation' });
     await user.click(select);
-    expect(await screen.findByRole('option', { name: 'V07.1 (archived)' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'V10 (passive)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'V07.2' })).toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'V03' }));
     await waitFor(() => expect(router.state.location.search).toContain('variation=V03'));
@@ -764,10 +764,10 @@ describe('RunsPage variation filter', () => {
     await waitFor(() => expect(router.state.location.search).not.toContain('variation='));
   });
 
-  it('opens a legacy-labelled variation from the URL by its name', async () => {
+  it('opens a legacy-labelled variation from the URL as stored', async () => {
     renderRuns('/runs?variation=V10');
     expect(await screen.findByRole('combobox', { name: 'Filter by variation' })).toHaveValue(
-      'V07.1 (archived)',
+      'V10 (passive)',
     );
   });
 

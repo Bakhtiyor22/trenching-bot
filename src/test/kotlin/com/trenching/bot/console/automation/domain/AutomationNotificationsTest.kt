@@ -57,17 +57,16 @@ class AutomationNotificationsTest {
     }
 
     @Test
-    fun `variations come out by the number of their line, then revision, and are printed by name`() {
+    fun `variations come out in sequence order, not as text, and are printed by label`() {
         val message = assertNotNull(buyMessage.of(buy, listOf(
             closed(100, "0.020000000000", "TAKE_PROFIT"),
             closed(11, "0.010000000000", "TAKE_PROFIT"),
-            result(VariationName("V03", 2), "-0.010000000000", "STOP_LOSS"),
-            result(VariationName("V04", 0), "0.030000000000", "TAKE_PROFIT"),
-            result(VariationName("V03", 1), "0.040000000000", "TAKE_PROFIT"),
+            closed(9, "-0.010000000000", "STOP_LOSS"),
+            closed(10, "0.040000000000", "TAKE_PROFIT"),
         )))
 
         assertEquals(
-            listOf("V03.1 profit +0.0400 SOL, take profit", "V03.2 loss -0.0100 SOL, stop loss", "V04 profit +0.0300 SOL, take profit",
+            listOf("V09 loss -0.0100 SOL, stop loss", "V10 profit +0.0400 SOL, take profit",
                 "V11 profit +0.0100 SOL, take profit", "V100 profit +0.0200 SOL, take profit"),
             message.lines,
         )
@@ -140,7 +139,7 @@ class AutomationNotificationsTest {
             verdict("V03", NO_SUCCESS, worst = "-0.031", realized = "0.005", signals = 11),
             verdict("V04", NO_SUCCESS, worst = "-0.07", signals = 10),
             verdict("V05", NO_SUCCESS, worst = "-0.061", signals = 19),
-        ), names, RULE))
+        ), RULE))
 
         assertEquals("DAY_VERDICT|decu-sweep-1|2026-11-05", message.key)
         assertEquals(NotificationKind.DAY_VERDICT, message.kind)
@@ -166,7 +165,7 @@ class AutomationNotificationsTest {
             verdict("V02", SUCCESS, worst = "0.0123", realized = "0.04", signals = 12),
             verdict("V03", NO_SUCCESS, worst = "-0.05", signals = 10),
             verdict("V04", SUCCESS, worst = "0.051", realized = "0.09", signals = 15),
-        ), names, RULE))
+        ), RULE))
 
         assertEquals("5 Nov: 2 of 4 passed · V04, V02", message.title)
         assertEquals(
@@ -182,18 +181,18 @@ class AutomationNotificationsTest {
     }
 
     @Test
-    fun `the title names three passes and counts the others, passes that tie follow the names' order, and with no miss there is no closest miss`() {
+    fun `the title names three passes and counts the others, passes that tie follow the sequence order, and with no miss there is no closest miss`() {
         val message = assertNotNull(DayVerdictMessage.of(DAY, listOf(
             verdict("V12", SUCCESS, worst = "0.01", signals = 11),
             verdict("V04", SUCCESS, worst = "0.01", signals = 10),
             verdict("V10", SUCCESS, worst = "0.01", signals = 12),
             verdict("V01", SUCCESS, worst = "0.01", signals = 10),
             verdict("V02", SUCCESS, worst = "0.01", signals = 10),
-        ), names + mapOf("V10" to VariationName("V03", 1), "V12" to VariationName("V03", 2)), RULE))
+        ), RULE))
 
-        assertEquals("5 Nov: 5 of 5 passed · V01, V02, V03.1 and 2 more", message.title)
+        assertEquals("5 Nov: 5 of 5 passed · V01, V02, V04 and 2 more", message.title)
         assertEquals("Passed:", message.lines[1])
-        assertEquals(listOf("V01", "V02", "V03.1", "V03.2", "V04"), message.lines.drop(2).map { it.substringBefore(" ") })
+        assertEquals(listOf("V01", "V02", "V04", "V10", "V12"), message.lines.drop(2).map { it.substringBefore(" ") })
     }
 
     @Test
@@ -204,7 +203,7 @@ class AutomationNotificationsTest {
             verdict("V02", NO_RESULT, worst = "0.01", signals = 3),
             verdict("V03", NO_RESULT, worst = "0", signals = 0),
             verdict("V04", NO_SUCCESS, worst = "-0.09", signals = 12),
-        ), names, RULE))
+        ), RULE))
 
         assertEquals("5 Nov: none of 5 passed · best V01 -0.0500 SOL", message.title)
         assertEquals(
@@ -226,7 +225,7 @@ class AutomationNotificationsTest {
             verdict("V02", NO_SUCCESS, worst = "-0.03", signals = 10),
             verdict("V03", NO_SUCCESS, worst = "-0.08", signals = 10),
             verdict("V04", NO_RESULT, worst = "0.5", signals = 2),
-        ), names, RULE)).lines.last()
+        ), RULE)).lines.last()
 
         assertEquals("1 other at -0.0800 and 1 with too few signals", rest)
     }
@@ -234,8 +233,8 @@ class AutomationNotificationsTest {
     @Test
     fun `the window reads as a span of dates within a month, a window of one day as that day, and the threshold in plain digits`() {
         val week = (6L downTo 0L).map { LocalDate.parse("2026-11-15").minusDays(it) }
-        val weekLine = assertNotNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", NO_SUCCESS, window = week)), names, RULE)).lines.first()
-        val dayLine = assertNotNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", NO_SUCCESS, window = listOf(DAY))), names,
+        val weekLine = assertNotNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", NO_SUCCESS, window = week)), RULE)).lines.first()
+        val dayLine = assertNotNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", NO_SUCCESS, window = listOf(DAY))),
             EvaluationRule(3, BigDecimal("0.010000000000")))).lines.first()
 
         assertEquals("Last 7 days (9–15 Nov) · pass = 10+ signals, worst > 0 SOL", weekLine)
@@ -247,24 +246,15 @@ class AutomationNotificationsTest {
         val pending = DayVerdict(DAY, PLAN, "V03", listOf(DAY), EvaluationTally(0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO),
             DayStanding.Pending(TradingDay(DAY.minusDays(1))), seq = 3)
 
-        assertNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", SUCCESS), pending), names, RULE))
-        assertNull(DayVerdictMessage.of(DAY, emptyList(), names, RULE))
+        assertNull(DayVerdictMessage.of(DAY, listOf(verdict("V00", SUCCESS), pending), RULE))
+        assertNull(DayVerdictMessage.of(DAY, emptyList(), RULE))
     }
 
-    @Test
-    fun `a verdict of a label with no name is not printed under an invented one`() {
-        assertFailsWith<IllegalStateException> { DayVerdictMessage.of(DAY, listOf(verdict("V99", SUCCESS)), names, RULE) }
-    }
+    private fun closed(seq: Int, pnl: String, outcome: String) = BuyVariationResult(VariationEditRules.labelOf(seq), seq, outcome, PositionState.CLOSED, BigDecimal(pnl))
 
-    private fun closed(seq: Int, pnl: String, outcome: String) = result(name(seq), pnl, outcome)
+    private fun idle(seq: Int, outcome: String, state: PositionState?) = BuyVariationResult(VariationEditRules.labelOf(seq), seq, outcome, state, BigDecimal.ZERO)
 
-    private fun result(name: VariationName, pnl: String, outcome: String) = BuyVariationResult(name, outcome, PositionState.CLOSED, BigDecimal(pnl))
-
-    private fun idle(seq: Int, outcome: String, state: PositionState?) = BuyVariationResult(name(seq), outcome, state, BigDecimal.ZERO)
-
-    private fun refused(seq: Int, code: String) = BuyVariationResult(name(seq), code, null, BigDecimal.ZERO)
-
-    private fun name(seq: Int) = VariationName(VariationEditRules.labelOf(seq), 0)
+    private fun refused(seq: Int, code: String) = BuyVariationResult(VariationEditRules.labelOf(seq), seq, code, null, BigDecimal.ZERO)
 
     private fun verdict(label: String, status: EvaluationStatus, worst: String = "0", realized: String = worst, signals: Int = 0, window: List<LocalDate> = WEEK) =
         DayVerdict(DAY, PLAN, label, window, EvaluationTally(signals, signals, 0, BigDecimal(realized), BigDecimal(worst)), DayStanding.Decided(status),
@@ -272,7 +262,6 @@ class AutomationNotificationsTest {
 
     private companion object {
         const val PLAN = "decu-sweep-1"
-        val names = (0..5).associate { VariationEditRules.labelOf(it) to VariationName(VariationEditRules.labelOf(it), 0) }
         val DAY: LocalDate = LocalDate.parse("2026-11-05")
         val WEEK: List<LocalDate> = (6L downTo 0L).map { DAY.minusDays(it) }
         val RULE = EvaluationRule(10, BigDecimal.ZERO)

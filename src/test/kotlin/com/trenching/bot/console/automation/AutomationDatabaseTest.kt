@@ -23,6 +23,7 @@ import com.trenching.bot.console.automation.application.AutomationRunCycles
 import com.trenching.bot.console.automation.application.AutomationSessionTransaction
 import com.trenching.bot.console.automation.application.AutomationSummaryTransaction
 import com.trenching.bot.console.automation.application.AutomationVariationSeedTransaction
+import com.trenching.bot.console.automation.application.AutomationVariationStartupTransaction
 import com.trenching.bot.console.automation.application.AutomationVariationService
 import com.trenching.bot.console.automation.application.AutomationVariationTransaction
 import com.trenching.bot.console.automation.application.AutomationVariationViews
@@ -36,6 +37,7 @@ import com.trenching.bot.console.automation.infrastructure.persistence.Automatio
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSessionRepository
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSweepRunRepository
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationRepository
+import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationSpanRepository
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationWatermarkRepository
 import com.trenching.bot.console.automation.mapper.AutomationRecordMapper
 import com.trenching.bot.console.automation.mapper.AutomationVariationMapper
@@ -80,7 +82,7 @@ import org.springframework.transaction.support.TransactionTemplate
  * The automation services against PostgreSQL. Automation loads only under the local profile, so the transactional beans
  * are declared here (and proxied as in the application); each test builds the plain services around them with its own
  * clock, properties and fake wallet activity. Every test starts from empty automation tables and the plan's seeded variations,
- * V00 to V09 as the application's first start stores them; a test that edits writes the archived row and its replacement itself.
+ * V00 to V09 as the application's first start stores them; a test that edits writes the passive row and its replacement itself.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = ["spring.application.name=automation"])
 @Tag("integration")
@@ -94,8 +96,11 @@ abstract class AutomationDatabaseTest {
     @Autowired protected lateinit var sweepRuns: AutomationSweepRunRepository
     @Autowired protected lateinit var itemEvents: AutomationItemEventRepository
     @Autowired protected lateinit var variationRows: AutomationVariationRepository
+    @Autowired protected lateinit var variationSpanRows: AutomationVariationSpanRepository
+    @Autowired protected lateinit var variationViews: AutomationVariationViews
     @Autowired protected lateinit var variationMapper: AutomationVariationMapper
     @Autowired protected lateinit var variationSeed: AutomationVariationSeedTransaction
+    @Autowired protected lateinit var variationStartup: AutomationVariationStartupTransaction
     @Autowired protected lateinit var variationTransaction: AutomationVariationTransaction
     @Autowired protected lateinit var records: AutomationRecordMapper
     @Autowired protected lateinit var discoveryTransaction: AutomationDiscoveryTransaction
@@ -126,7 +131,7 @@ abstract class AutomationDatabaseTest {
 
     @BeforeEach
     fun emptyAutomationTables() {
-        listOf(itemEvents, sweepRuns, items, sessions, backfills, watermarks, variationRows).forEach { it.deleteAllInBatch() }
+        listOf(itemEvents, sweepRuns, items, sessions, backfills, watermarks, variationSpanRows, variationRows).forEach { it.deleteAllInBatch() }
         variations(AutomationFixtures.properties(), Clock.systemUTC()).seed()
         notifications.reset()
     }
@@ -186,7 +191,7 @@ abstract class AutomationDatabaseTest {
     protected fun sessionRows(properties: AutomationProperties): AutomationSessionRows = AutomationSessionRows(items, records, properties)
 
     protected fun variations(properties: AutomationProperties, clock: Clock, seeding: AutomationVariationSeedTransaction = variationSeed): AutomationVariationService =
-        AutomationVariationService(variationRows, seeding, variationTransaction, AutomationVariationViews(variationRows, variationMapper), variationMapper, ConsoleConfigValidator(), properties, clock)
+        AutomationVariationService(variationRows, seeding, variationStartup, variationTransaction, variationViews, variationMapper, ConsoleConfigValidator(), properties, clock)
 
     protected fun dayService(properties: AutomationProperties, clock: Clock): AutomationDayService =
         AutomationDayService(sessions, items, sweepRuns, variations(properties, clock), coverage, sessionRows(properties), itemViews(properties), records, properties, clock)
@@ -233,8 +238,15 @@ abstract class AutomationDatabaseTest {
             AutomationVariationSeedTransaction(variations, mapper)
 
         @Bean
-        fun automationVariationTransaction(variations: AutomationVariationRepository, mapper: AutomationVariationMapper) =
-            AutomationVariationTransaction(variations, mapper, AutomationVariationViews(variations, mapper))
+        fun automationVariationStartupTransaction(variations: AutomationVariationRepository) = AutomationVariationStartupTransaction(variations)
+
+        @Bean
+        fun automationVariationViews(variations: AutomationVariationRepository, spans: AutomationVariationSpanRepository, mapper: AutomationVariationMapper) =
+            AutomationVariationViews(variations, spans, mapper)
+
+        @Bean
+        fun automationVariationTransaction(variations: AutomationVariationRepository, spans: AutomationVariationSpanRepository, mapper: AutomationVariationMapper, views: AutomationVariationViews) =
+            AutomationVariationTransaction(variations, spans, mapper, views)
 
         @Bean
         fun automationItemLog() = AutomationItemLog(AutomationFixtures.properties(), Clock.systemUTC())
@@ -293,8 +305,8 @@ abstract class AutomationDatabaseTest {
         fun switchableNotifications() = SwitchableNotifications()
 
         @Bean
-        fun automationBuyNotifier(sweepRuns: AutomationSweepRunRepository, variations: AutomationVariationRepository, mapper: AutomationVariationMapper, notifications: SwitchableNotifications) =
-            AutomationBuyNotifier(sweepRuns, AutomationVariationViews(variations, mapper), notifications.publisher, AutomationFixtures.properties())
+        fun automationBuyNotifier(sweepRuns: AutomationSweepRunRepository, views: AutomationVariationViews, notifications: SwitchableNotifications) =
+            AutomationBuyNotifier(sweepRuns, views, notifications.publisher, AutomationFixtures.properties())
 
         @Bean
         fun automationSweepTransaction(items: AutomationItemRepository, sweepRuns: AutomationSweepRunRepository, mapper: AutomationRecordMapper, events: AutomationItemEventWriter) =

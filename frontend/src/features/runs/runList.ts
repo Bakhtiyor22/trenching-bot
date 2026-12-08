@@ -310,7 +310,6 @@ export function pnlDisplay(
 export function activeFilterLabels(
   filters: RunFilters,
   datasetName: string | null | undefined,
-  variationName: (label: string) => string = (label) => label,
 ): string[] {
   const labels: string[] = [];
   if (filters.status !== 'all') labels.push(STATUS_PHRASES[filters.status]);
@@ -325,7 +324,7 @@ export function activeFilterLabels(
       }`,
     );
   if (filters.datasetId) labels.push(`dataset ${datasetName || shortId(filters.datasetId)}`);
-  if (filters.variation) labels.push(`using ${variationName(filters.variation)}'s settings`);
+  if (filters.variation) labels.push(`using ${filters.variation}'s settings`);
   if (filters.q.trim() && !queryProblem(filters.q)) labels.push(`text “${filters.q.trim()}”`);
   return labels;
 }

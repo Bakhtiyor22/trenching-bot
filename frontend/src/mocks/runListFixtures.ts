@@ -11,7 +11,7 @@ import { ENGINE_VERSION, SOL_MINT, sampleRunDetail } from './fixtures';
  * Sweep runs the run list serves ahead of the sample runs: 22 runs on the newest three replayed buys of the automation
  * mock (their mint, buy time and dataset), created on 2 Nov. None of them is a loss, so the sample run, the only LOSS,
  * sits on page 2 of 20: the Loss filter must find it on the server, not among the 20 rows of page 1. Each names the
- * variation that swept it (the second run two, as when a later variation repeats an archived one's settings), and the
+ * variation that swept it (the second run two, as when a later variation repeats a passive one's settings), and the
  * newest made exactly +0.024477624 SOL. One older run started by hand is quoted in USDC, so it has no variation and no
  * USDT line.
  */
@@ -20,7 +20,7 @@ import { ENGINE_VERSION, SOL_MINT, sampleRunDetail } from './fixtures';
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 /** The newest listed run's realized P&L: 69.08 USDT per SOL makes it ≈ +1.69 USDT. */
 export const NEWEST_RUN_PNL = '0.024477624000';
-/** The label the second listed run shares with its own, as a repeated archived variation would. */
+/** The label the second listed run shares with its own, as a repeated passive variation would. */
 export const SHARED_LABEL = 'V10';
 
 const LISTED_RUN_COUNT = 22;

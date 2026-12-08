@@ -18,6 +18,7 @@ import com.trenching.bot.console.automation.FakeWalletActivityLookup
 import com.trenching.bot.console.automation.RecordingTaskScheduler
 import com.trenching.bot.console.automation.application.AutomationManualRun
 import com.trenching.bot.console.automation.config.AutomationProperties
+import com.trenching.bot.console.automation.AutomationVariationRequests
 import com.trenching.bot.console.automation.AutomationVariationRows
 import com.trenching.bot.console.automation.domain.AutomationIds
 import com.trenching.bot.console.automation.domain.AutomationLimits
@@ -28,6 +29,8 @@ import com.trenching.bot.console.automation.domain.AutomationStep
 import com.trenching.bot.console.automation.domain.BackfillState
 import com.trenching.bot.console.automation.domain.SweepPlans
 import com.trenching.bot.console.automation.domain.VariationEditRules
+import com.trenching.bot.console.automation.domain.VariationSpan
+import com.trenching.bot.console.automation.domain.VariationState
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationBackfillEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationItemEventEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationWatermarkEntity
@@ -39,6 +42,7 @@ import com.trenching.bot.console.mapper.ConfigResponseMapperImpl
 import com.trenching.bot.console.mapper.ConsoleErrorMapperImpl
 import com.trenching.bot.portfolio.domain.PositionState
 import java.time.Duration
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -368,13 +372,14 @@ class AutomationControllerTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `variations list by name with their configuration and what differs from the agreed one, filtered by state`() {
+    fun `variations list in sequence order with their configuration and what differs from the agreed one, filtered by state`() {
         val body = ok(get("/api/automation/variations"))
         val items = List(body["items"].size()) { body["items"][it] }
 
         assertEquals("decu-sweep-1", body["planId"].asString())
         assertEquals((0..9).map { "V0$it" }, items.map { it["label"].asString() })
-        assertEquals((0..9).map { "V0$it" }, items.map { it["name"].asString() })
+        assertEquals((0..9).toList(), items.map { it["seq"].asInt() })
+        assertEquals(false, items.any { it.has("name") })
         assertEquals(List(10) { "ACTIVE" }, items.map { it["state"].asString() })
         assertEquals(0, items[0]["differsFromAgreed"].size())
         assertEquals(listOf("takeProfitBps"), List(items[4]["differsFromAgreed"].size()) { items[4]["differsFromAgreed"][it].asString() })
@@ -382,55 +387,59 @@ class AutomationControllerTest : AutomationDatabaseTest() {
         assertEquals(listOf(8000, "80", "0.100000000000"), listOf(items[4]["config"]["takeProfitBps"].asInt(), items[4]["config"]["takeProfitPercent"].asString(),
             items[4]["config"]["notional"].asString()))
         assertEquals(true, items[4]["activeFrom"].isNull)
-        assertEquals(true, items[4]["archivedAt"].isNull)
+        assertEquals(true, items[4]["passiveSince"].isNull)
+        assertEquals(0, items[4]["earlierSpans"].size())
         assertEquals(10, ok(get("/api/automation/variations?state=ACTIVE"))["items"].size())
-        assertEquals(0, ok(get("/api/automation/variations?state=ARCHIVED"))["items"].size())
+        assertEquals(0, ok(get("/api/automation/variations?state=PASSIVE"))["items"].size())
     }
 
     @Test
     fun `an unknown state is a 400 naming state, and an unknown variation is a 404`() {
         val bad = mvc.perform(get("/api/automation/variations?state=active")).andReturn().response
+        val archived = mvc.perform(get("/api/automation/variations?state=ARCHIVED")).andReturn().response
         val unknown = mvc.perform(get("/api/automation/variations/V99")).andReturn().response
 
         assertEquals(400, bad.status, bad.contentAsString)
         assertEquals("INVALID_REQUEST", body(bad)["code"].asString())
         assertEquals(true, body(bad)["fields"].has("state"))
+        assertEquals(400, archived.status, "ARCHIVED is not a state any more")
+        assertEquals(true, body(archived)["fields"].has("state"))
         assertEquals(404, unknown.status, unknown.contentAsString)
         assertEquals("AUTOMATION_VARIATION_NOT_FOUND", body(unknown)["code"].asString())
     }
 
     @Test
-    fun `editing V04 answers 201 with V04 point 1, archives V04, and the same request answers 200 with it and stores nothing more`() {
+    fun `editing V04 answers 201 with V10, makes V04 passive, and the same request answers 200 with it and stores nothing more`() {
         val created = edited("V04", "req-1")
         val repeated = ok(editRequest("V04", "req-1", editConfig("80", "50")))
         val old = ok(get("/api/automation/variations/V04"))
 
-        assertEquals(listOf("V04.1", "V04.1", "ACTIVE", 8000, 5000, "V04"), listOf(created["label"].asString(), created["name"].asString(), created["state"].asString(),
+        assertEquals(listOf("V10", 10, "ACTIVE", 8000, 5000, "V04"), listOf(created["label"].asString(), created["seq"].asInt(), created["state"].asString(),
             created["config"]["takeProfitBps"].asInt(), created["config"]["stopLossBps"].asInt(), created["replacesLabel"].asString()))
         assertEquals(listOf("stopLossBps"), List(created["changedFromReplaced"].size()) { created["changedFromReplaced"][it].asString() })
         assertEquals(clock.instant().toString(), created["activeFrom"].asString())
-        assertEquals("V04.1", repeated["label"].asString())
+        assertEquals("V10", repeated["label"].asString())
         assertEquals(created, repeated)
-        assertEquals(listOf("ARCHIVED", clock.instant().toString(), "V04.1"), listOf(old["state"].asString(), old["archivedAt"].asString(), old["replacedByLabel"].asString()))
+        assertEquals(listOf("PASSIVE", clock.instant().toString(), "V10"), listOf(old["state"].asString(), old["passiveSince"].asString(), old["replacedByLabel"].asString()))
         assertEquals(11, ok(get("/api/automation/variations"))["items"].size())
         assertEquals(
-            listOf("V00", "V01", "V02", "V03", "V04", "V04.1", "V05", "V06", "V07", "V08", "V09"),
-            ok(get("/api/automation/variations"))["items"].let { list -> List(list.size()) { list[it]["name"].asString() } },
-            "listed in name order, not in sequence order",
+            listOf("V00", "V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10"),
+            ok(get("/api/automation/variations"))["items"].let { list -> List(list.size()) { list[it]["label"].asString() } },
+            "listed in sequence order",
         )
-        assertEquals(listOf("V04"), ok(get("/api/automation/variations?state=ARCHIVED"))["items"].let { list -> List(list.size()) { list[it]["label"].asString() } })
+        assertEquals(listOf("V04"), ok(get("/api/automation/variations?state=PASSIVE"))["items"].let { list -> List(list.size()) { list[it]["label"].asString() } })
     }
 
     @Test
     fun `a dotted label is a path variable like any other, to read a variation and to edit it`() {
         edited("V04", "req-1")
 
-        val read = ok(get("/api/automation/variations/V04.1"))
-        val again = created(mvc, editRequest("V04.1", "req-2", editConfig("70", "50")))
+        val read = ok(get("/api/automation/variations/V10"))
+        val again = created(mvc, editRequest("V10", "req-2", editConfig("70", "50")))
 
-        assertEquals(listOf("V04.1", "V04.1", "V04"), listOf(read["label"].asString(), read["name"].asString(), read["replacesLabel"].asString()))
-        assertEquals(listOf("V04.2", "V04.1"), listOf(again["label"].asString(), again["replacesLabel"].asString()))
-        assertEquals("V04.2", ok(get("/api/automation/variations/V04.1"))["replacedByLabel"].asString())
+        assertEquals(listOf("V10", false, "V04"), listOf(read["label"].asString(), read.has("name"), read["replacesLabel"].asString()))
+        assertEquals(listOf("V11", "V10"), listOf(again["label"].asString(), again["replacesLabel"].asString()))
+        assertEquals("V11", ok(get("/api/automation/variations/V10"))["replacedByLabel"].asString())
         assertEquals(404, mvc.perform(get("/api/automation/variations/V04.9")).andReturn().response.status)
     }
 
@@ -440,19 +449,19 @@ class AutomationControllerTest : AutomationDatabaseTest() {
         val ownConfig = editConfig("80", "40")
 
         val baseline = mvc.perform(editRequest("V00", "req-2", editConfig("80", "50"))).andReturn().response
-        val archived = mvc.perform(editRequest("V04", "req-3", editConfig("70", "50"))).andReturn().response
+        val passive = mvc.perform(editRequest("V04", "req-3", editConfig("70", "50"))).andReturn().response
         val unchanged = mvc.perform(editRequest("V04", "req-4", ownConfig)).andReturn().response
         val unchangedActive = mvc.perform(editRequest("V03", "req-5", editConfig("35", "40", dip = "20"))).andReturn().response
         val duplicate = mvc.perform(editRequest("V05", "req-6", editConfig("80", "50"))).andReturn().response
         val unknown = mvc.perform(editRequest("V99", "req-7", ownConfig)).andReturn().response
 
-        assertEquals(listOf(409, 409, 409, 409, 409, 404), listOf(baseline, archived, unchanged, unchangedActive, duplicate, unknown).map { it.status })
+        assertEquals(listOf(409, 409, 409, 409, 409, 404), listOf(baseline, passive, unchanged, unchangedActive, duplicate, unknown).map { it.status })
         assertEquals("VARIATION_BASELINE", body(baseline)["code"].asString())
-        assertEquals("VARIATION_ARCHIVED", body(archived)["code"].asString())
-        assertEquals("VARIATION_ARCHIVED", body(unchanged)["code"].asString(), "an archived variation is refused before its configuration is compared")
+        assertEquals("VARIATION_PASSIVE", body(passive)["code"].asString())
+        assertEquals("VARIATION_PASSIVE", body(unchanged)["code"].asString(), "a passive variation is refused before its configuration is compared")
         assertEquals("VARIATION_UNCHANGED", body(unchangedActive)["code"].asString())
         assertEquals("VARIATION_DUPLICATE", body(duplicate)["code"].asString())
-        assertEquals("V04.1", body(duplicate)["fields"]["label"].asString())
+        assertEquals("V10", body(duplicate)["fields"]["label"].asString())
         assertEquals("AUTOMATION_VARIATION_NOT_FOUND", body(unknown)["code"].asString())
         assertEquals(11, ok(get("/api/automation/variations"))["items"].size())
     }
@@ -491,11 +500,11 @@ class AutomationControllerTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `creating a variation answers 201 with the next base label, the same request answers 200 with it, and nothing is archived`() {
+    fun `creating a variation answers 201 with the label of the next sequence number, the same request answers 200 with it, and nothing is made passive`() {
         val created = created(mvc, createRequest("req-1", editConfig("80", "50")))
         val repeated = ok(createRequest("req-1", editConfig("80", "50")))
 
-        assertEquals(listOf("V10", "V10", "ACTIVE", true), listOf(created["label"].asString(), created["name"].asString(), created["state"].asString(), created["replacesLabel"].isNull))
+        assertEquals(listOf("V10", 10, "ACTIVE", true), listOf(created["label"].asString(), created["seq"].asInt(), created["state"].asString(), created["replacesLabel"].isNull))
         assertEquals(clock.instant().toString(), created["activeFrom"].asString())
         assertEquals(created, repeated)
         assertEquals(11, ok(get("/api/automation/variations"))["items"].size())
@@ -515,9 +524,9 @@ class AutomationControllerTest : AutomationDatabaseTest() {
 
         assertEquals(listOf(409, 409, 409), listOf(createAfterEdit, editAfterCreate, editOfAnotherLabel).map { it.status })
         listOf(createAfterEdit, editAfterCreate, editOfAnotherLabel).forEach { assertEquals("VARIATION_REQUEST_REUSED", body(it)["code"].asString()) }
-        assertEquals(true, listOf(createAfterEdit, editOfAnotherLabel).all { body(it)["fields"]["requestId"].asString().contains("V04.1") })
-        assertEquals(true, body(editAfterCreate)["fields"]["requestId"].asString().contains("V10"))
-        assertEquals(true, body(createAfterEdit)["message"].asString().let { "req-1" in it && "V04.1" in it })
+        assertEquals(true, listOf(createAfterEdit, editOfAnotherLabel).all { body(it)["fields"]["requestId"].asString().contains("V10") })
+        assertEquals(true, body(editAfterCreate)["fields"]["requestId"].asString().contains("V11"))
+        assertEquals(true, body(createAfterEdit)["message"].asString().let { "req-1" in it && "V10" in it })
         assertEquals(before, variationRows.count())
     }
 
@@ -545,30 +554,74 @@ class AutomationControllerTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `archiving answers 200 with the archived variation, a repeat answers the same, and the row stays listed with no replacement`() {
-        val archived = ok(archiveRequest("V05"))
-        val repeated = ok(archiveRequest("V05"))
-        val listed = ok(get("/api/automation/variations?state=ARCHIVED"))
+    fun `deactivating answers 200 with the passive variation, a repeat answers the same, and the row stays listed with no replacement`() {
+        val passive = ok(deactivateRequest("V05"))
+        val repeated = ok(deactivateRequest("V05"))
+        val listed = ok(get("/api/automation/variations?state=PASSIVE"))
 
-        assertEquals(listOf("V05", "ARCHIVED", clock.instant().toString(), true), listOf(archived["label"].asString(), archived["state"].asString(),
-            archived["archivedAt"].asString(), archived["replacedByLabel"].isNull))
-        assertEquals(archived, repeated)
+        assertEquals(listOf("V05", "PASSIVE", clock.instant().toString(), true), listOf(passive["label"].asString(), passive["state"].asString(),
+            passive["passiveSince"].asString(), passive["replacedByLabel"].isNull))
+        assertEquals(passive, repeated)
         assertEquals(listOf("V05"), List(listed["items"].size()) { listed["items"][it]["label"].asString() })
         assertEquals(10, ok(get("/api/automation/variations"))["items"].size())
     }
 
     @Test
-    fun `archiving a dotted label works, the baseline is a 409 and an unknown label a 404`() {
+    fun `activating answers 200 with the active variation and its ended span, a repeat answers the same, and the old archive route is gone`() {
+        ok(deactivateRequest("V05"))
+        val endedAt = clock.instant().toString()
+        clock.now = clock.now.plusSeconds(3600)
+
+        val active = ok(activateRequest("V05"))
+        val repeated = ok(activateRequest("V05"))
+
+        assertEquals(listOf("V05", "ACTIVE", true, clock.instant().toString()), listOf(active["label"].asString(), active["state"].asString(), active["passiveSince"].isNull, active["activeFrom"].asString()))
+        assertEquals(listOf(true, endedAt), listOf(active["earlierSpans"][0]["activeFrom"].isNull, active["earlierSpans"][0]["activeTo"].asString()))
+        assertEquals(1, active["earlierSpans"].size())
+        assertEquals(active, repeated)
+        assertEquals(10, ok(get("/api/automation/variations?state=ACTIVE"))["items"].size())
+        assertEquals(404, mvc.perform(post("/api/automation/variations/V05/archive")).andReturn().response.status)
+    }
+
+    @Test
+    fun `switching a dotted label works, the baseline is a 409 and an unknown label a 404 for deactivate and for activate`() {
         edited("V04", "req-1")
+        variationRows.saveAndFlush(AutomationVariationRows.entityLike(checkNotNull(variationRows.findOneByPlanIdAndLabel(SweepPlans.DECU_SWEEP_1.id, "V05")),
+            label = "V03.3", seq = 11, requestId = null, referencePoint = null))
 
-        val dotted = ok(archiveRequest("V04.1"))
-        val baseline = mvc.perform(archiveRequest("V00")).andReturn().response
-        val unknown = mvc.perform(archiveRequest("V99")).andReturn().response
+        val read = ok(get("/api/automation/variations/V03.3"))
+        val dotted = ok(deactivateRequest("V03.3"))
+        val baseline = mvc.perform(deactivateRequest("V00")).andReturn().response
+        val unknown = mvc.perform(deactivateRequest("V99")).andReturn().response
+        val unknownActivation = mvc.perform(activateRequest("V99")).andReturn().response
 
-        assertEquals(listOf("V04.1", "ARCHIVED"), listOf(dotted["label"].asString(), dotted["state"].asString()))
-        assertEquals(listOf(409, 404), listOf(baseline.status, unknown.status))
+        assertEquals(listOf("V03.3", 11), listOf(read["label"].asString(), read["seq"].asInt()))
+        assertEquals(listOf("V03.3", "PASSIVE"), listOf(dotted["label"].asString(), dotted["state"].asString()))
+        assertEquals(listOf(409, 404, 404), listOf(baseline.status, unknown.status, unknownActivation.status))
         assertEquals("VARIATION_BASELINE", body(baseline)["code"].asString())
-        assertEquals("AUTOMATION_VARIATION_NOT_FOUND", body(unknown)["code"].asString())
+        assertEquals(listOf("AUTOMATION_VARIATION_NOT_FOUND", "AUTOMATION_VARIATION_NOT_FOUND"), listOf(body(unknown)["code"].asString(), body(unknownActivation)["code"].asString()))
+    }
+
+    @Test
+    fun `a refused activation answers 409 with its code and the field the console places the reason on`() {
+        ok(deactivateRequest("V05"))
+        created(mvc, createRequest("req-1", AutomationVariationRequests.body(SweepPlans.DECU_SWEEP_1.entries.single { it.label == "V05" }.config)))
+        val low = checkNotNull(variationRows.findOneByPlanIdAndLabel(SweepPlans.DECU_SWEEP_1.id, "V04"))
+        variationRows.saveAndFlush(AutomationVariationRows.entityLike(low, label = "V11", seq = 11, requestId = null, state = VariationState.PASSIVE,
+            passiveSince = clock.instant(), minSignalSol = BigDecimal("1.0")))
+        val duplicate = mvc.perform(activateRequest("V05")).andReturn().response
+        val notActivatable = mvc.perform(activateRequest("V11")).andReturn().response
+        variationSpanRows.saveAllAndFlush((0 until AutomationLimits.MAX_VARIATION_SPANS_PER_PLAN).map { n ->
+            variationMapper.toSpanEntity(SweepPlans.DECU_SWEEP_1.id, "V03", n, VariationSpan(null, clock.instant()), clock.instant())
+        })
+        ok(deactivateRequest("V06"))
+        val history = mvc.perform(activateRequest("V06")).andReturn().response
+
+        assertEquals(listOf(409, 409, 409), listOf(duplicate, notActivatable, history).map { it.status })
+        assertEquals(listOf("VARIATION_DUPLICATE", "VARIATION_NOT_ACTIVATABLE", "VARIATION_HISTORY_LIMIT_REACHED"), listOf(duplicate, notActivatable, history).map { body(it)["code"].asString() })
+        assertEquals("V10", body(duplicate)["fields"]["label"].asString())
+        assertEquals("must be at least the capture filter, 1.5 SOL", body(notActivatable)["fields"]["minSignalSol"].asString())
+        assertEquals(0, body(history)["fields"].size())
     }
 
     @Test
@@ -996,7 +1049,9 @@ class AutomationControllerTest : AutomationDatabaseTest() {
     private fun createRequest(requestId: String, config: String) =
         post("/api/automation/variations").contentType(MediaType.APPLICATION_JSON).content("""{"requestId":"$requestId","config":$config}""")
 
-    private fun archiveRequest(label: String) = post("/api/automation/variations/$label/archive")
+    private fun deactivateRequest(label: String) = post("/api/automation/variations/$label/deactivate")
+
+    private fun activateRequest(label: String) = post("/api/automation/variations/$label/activate")
 
     private fun edited(label: String, requestId: String): JsonNode = created(mvc, editRequest(label, requestId, editConfig("80", "50")))
 

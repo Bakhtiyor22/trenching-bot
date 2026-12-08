@@ -252,7 +252,7 @@ class AutomationDayServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `after an edit on day D the archived label has rows through D and none after, the new label from D on`() {
+    fun `after an edit on day D the passive label has rows through D and none after, the new label from D on`() {
         seed.week()
         seedCoverage(coveredFrom = local("2026-11-01", "12:00"))
         val created = edits.edit("V04", local("2026-11-09", "15:00"), "req-1")
@@ -310,7 +310,7 @@ class AutomationDayServiceTest : AutomationDatabaseTest() {
 
         val days = dayService().days(LocalDate.parse("2026-11-10"), DAY).days.associateBy { it.day.toString() }
 
-        assertEquals("V07", days.getValue("2026-11-10").bestLabel, "the archive day still has its row")
+        assertEquals("V07", days.getValue("2026-11-10").bestLabel, "the deactivate day still has its row")
         assertEquals("V06", days.getValue("2026-11-11").bestLabel, "the day after, the best of the rows alive")
     }
 

@@ -76,9 +76,9 @@ class DayVerdictTest {
 
     @Test
     fun `a day has rows only for the variations alive on it, in sequence order, tallied over the whole window`() {
-        val archived = seeded.single { it.label == "V04" }.copy(state = VariationState.ARCHIVED, archivedAt = local(today.date, "15:00"), replacedByLabel = "V10")
-        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, archived.config, local(today.date, "15:00"), null, "V04", null, local(today.date, "15:00"))
-        val variations = seeded.map { if (it.label == "V04") archived else it } + replacement
+        val passive = seeded.single { it.label == "V04" }.copy(state = VariationState.PASSIVE, passiveSince = local(today.date, "15:00"), replacedByLabel = "V10")
+        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, passive.config, local(today.date, "15:00"), null, "V04", null, local(today.date, "15:00"), emptyList())
+        val variations = seeded.map { if (it.label == "V04") passive else it } + replacement
         val edited = scoring(7, rule, variations)
         val facts = week(signalsPerDay = 2) + listOf(today.minusDays(7), today.plusDays(1)).associateWith { dayWith(it, 0, "0") }
 
@@ -94,9 +94,9 @@ class DayVerdictTest {
 
     @Test
     fun `a day backfilled after an edit has a row for the variation that ran on its buys, though its life does not cover it`() {
-        val archived = seeded.single { it.label == "V04" }.copy(state = VariationState.ARCHIVED, archivedAt = local(today.date, "15:00"), replacedByLabel = "V10")
-        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, archived.config, local(today.date, "15:00"), null, "V04", null, local(today.date, "15:00"))
-        val edited = scoring(7, rule, seeded.map { if (it.label == "V04") archived else it } + replacement)
+        val passive = seeded.single { it.label == "V04" }.copy(state = VariationState.PASSIVE, passiveSince = local(today.date, "15:00"), replacedByLabel = "V10")
+        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, passive.config, local(today.date, "15:00"), null, "V04", null, local(today.date, "15:00"), emptyList())
+        val edited = scoring(7, rule, seeded.map { if (it.label == "V04") passive else it } + replacement)
         val backfilled = today.minusDays(3)
         val sweptAfterEdit = (plan.entries.map { it.label } - "V04" + "V10").toSet()
         val items = (1..2).map { n ->
@@ -113,13 +113,65 @@ class DayVerdictTest {
         assertEquals(plan.entries.map { it.label }, edited.verdicts(backfilled.minusDays(1), facts).map { it.label }, "a day without V10 runs has no V10 row")
     }
 
+    private fun reactivated(): Pair<DayScoring, List<Variation>> {
+        val gap = SpanFixture(from = today.minusDays(4), to = today.minusDays(1))
+        val v04 = seeded.single { it.label == "V04" }.copy(
+            activeFrom = local(gap.to.date, "15:00"), earlierSpans = listOf(VariationSpan(null, local(gap.from.date, "15:00"))),
+        )
+        val variations = seeded.map { if (it.label == "V04") v04 else it }
+        return scoring(7, rule, variations) to variations
+    }
+
+    /** Complete days from ten days before [today] through it, so every day of the gap has its whole window. */
+    private fun longWeek(without: String? = null): Map<TradingDay, DayFacts> =
+        (7..10).map { today.minusDays(it.toLong()) }.associateWith { dayWith(it, 0, "0") } +
+            (6 downTo 0).map { today.minusDays(it.toLong()) }.associateWith { day -> skipping(dayWith(day, 2, "0.01"), without) }
+
+    /** [facts] as if no buy of the day had been swept under [label]. */
+    private fun skipping(facts: DayFacts, label: String?): DayFacts =
+        facts.copy(items = facts.items.map { it.copy(runs = it.runs - label.orEmpty()) })
+
+    private data class SpanFixture(val from: TradingDay, val to: TradingDay)
+
+    @Test
+    fun `a day a variation was passive on has no row for it, the day it went passive and the day it was activated again do`() {
+        val (reactivated, _) = reactivated()
+        val facts = longWeek(without = "V04")
+
+        fun has(day: TradingDay) = "V04" in reactivated.verdicts(day, facts).map { it.label }
+
+        assertEquals(listOf(true, false, false, true, true), listOf(today.minusDays(4), today.minusDays(3), today.minusDays(2), today.minusDays(1), today).map(::has))
+    }
+
+    @Test
+    fun `a gap day has a row for the variation when a buy of that day ran under it`() {
+        val (reactivated, _) = reactivated()
+        val gapDay = today.minusDays(3)
+        val id = "${gapDay.date}-late"
+        val late = WindowItem(id, AutomationItemState.SIMULATED, plan.entries.associate { it.label to run(id, it.label, "0.01") })
+        val facts = longWeek(without = "V04") + (gapDay to DayFacts(gapDay, true, listOf(AutomationSessionState.CLOSED), listOf(late)))
+
+        val rows = reactivated.verdicts(gapDay, facts)
+
+        assertTrue("V04" in rows.map { it.label })
+        assertEquals(1, rows.single { it.label == "V04" }.tally.signals, "only the buy that ran under it is scored")
+    }
+
+    @Test
+    fun `a window's tallies do not depend on whether a variation was passive on some of its days`() {
+        val (reactivated, _) = reactivated()
+        val facts = week(signalsPerDay = 2)
+
+        assertEquals(scoring.verdicts(today, facts).single { it.label == "V04" }.tally, reactivated.verdicts(today, facts).single { it.label == "V04" }.tally)
+    }
+
     @Test
     fun `a verdict decided before an edit reads the same after it`() {
         val facts = week(signalsPerDay = 2)
         val before = scoring.verdicts(today, facts)
-        val archived = seeded.single { it.label == "V04" }.copy(state = VariationState.ARCHIVED, archivedAt = local(today.plusDays(1).date, "15:00"), replacedByLabel = "V10")
-        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, archived.config, local(today.plusDays(1).date, "15:00"), null, "V04", null, Instant.EPOCH)
-        val edited = scoring(7, rule, seeded.map { if (it.label == "V04") archived else it } + replacement)
+        val passive = seeded.single { it.label == "V04" }.copy(state = VariationState.PASSIVE, passiveSince = local(today.plusDays(1).date, "15:00"), replacedByLabel = "V10")
+        val replacement = Variation(plan.id, "V10", 10, VariationState.ACTIVE, passive.config, local(today.plusDays(1).date, "15:00"), null, "V04", null, Instant.EPOCH, emptyList())
+        val edited = scoring(7, rule, seeded.map { if (it.label == "V04") passive else it } + replacement)
 
         assertEquals(before, edited.verdicts(today, facts))
     }
@@ -217,8 +269,8 @@ class DayVerdictTest {
     @Test
     fun `equal rows rank by sequence number, so V11 comes before V100`() {
         val config = seeded.first().config
-        val v100 = Variation(plan.id, "V100", 100, VariationState.ACTIVE, config, null, null, null, null, Instant.EPOCH)
-        val v11 = Variation(plan.id, "V11", 11, VariationState.ACTIVE, config, null, null, null, null, Instant.EPOCH)
+        val v100 = Variation(plan.id, "V100", 100, VariationState.ACTIVE, config, null, null, null, null, Instant.EPOCH, emptyList())
+        val v11 = Variation(plan.id, "V11", 11, VariationState.ACTIVE, config, null, null, null, null, Instant.EPOCH, emptyList())
         val facts = (6 downTo 0).map { today.minusDays(it.toLong()) }.associateWith { day ->
             val items = (1..2).map { n -> "${day.date}-$n".let { id -> WindowItem(id, AutomationItemState.SIMULATED, listOf("V11", "V100").associateWith { run(id, it, "0.01") }) } }
             DayFacts(day, true, listOf(AutomationSessionState.CLOSED), items)

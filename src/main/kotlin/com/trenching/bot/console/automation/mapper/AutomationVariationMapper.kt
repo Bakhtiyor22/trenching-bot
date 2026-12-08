@@ -4,10 +4,13 @@ import com.trenching.bot.common.MintAddress
 import com.trenching.bot.console.automation.domain.SweepEntry
 import com.trenching.bot.console.automation.domain.SweepPlan
 import com.trenching.bot.console.automation.domain.Variation
+import com.trenching.bot.console.automation.domain.VariationSpan
 import com.trenching.bot.console.automation.domain.AutomationIds
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationEntity
+import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationSpanEntity
 import com.trenching.bot.strategy.domain.ReferencePoint
 import com.trenching.bot.strategy.domain.SimulationConfig
+import java.time.Instant
 import org.springframework.stereotype.Component
 
 /**
@@ -16,10 +19,11 @@ import org.springframework.stereotype.Component
  */
 @Component
 class AutomationVariationMapper {
-    fun toVariation(entity: AutomationVariationEntity): Variation = Variation(
+    /** [earlierSpans] are the variation's ended spans, oldest first. */
+    fun toVariation(entity: AutomationVariationEntity, earlierSpans: List<VariationSpan>): Variation = Variation(
         planId = entity.planId, label = entity.label, seq = entity.seq, state = entity.state, config = toConfig(entity),
-        activeFrom = entity.activeFrom, archivedAt = entity.archivedAt, replacesLabel = entity.replacesLabel,
-        replacedByLabel = entity.replacedByLabel, createdAt = entity.createdAt,
+        activeFrom = entity.activeFrom, passiveSince = entity.passiveSince, replacesLabel = entity.replacesLabel,
+        replacedByLabel = entity.replacedByLabel, createdAt = entity.createdAt, earlierSpans = earlierSpans,
     )
 
     fun toConfig(entity: AutomationVariationEntity): SimulationConfig = SimulationConfig.of(
@@ -32,6 +36,12 @@ class AutomationVariationMapper {
         referencePoint = entity.referencePoint ?: ReferencePoint.WALLET_BUY,
     )
 
+    fun toSpan(entity: AutomationVariationSpanEntity): VariationSpan = VariationSpan(entity.activeFrom, entity.activeTo)
+
+    /** The stored span [spanSeq] of [label]: the span that ended at [activeTo], recorded at [createdAt]. */
+    fun toSpanEntity(planId: String, label: String, spanSeq: Int, span: VariationSpan, createdAt: Instant): AutomationVariationSpanEntity =
+        AutomationVariationSpanEntity(AutomationIds.variationSpan(planId, label, spanSeq), planId, label, spanSeq, span.activeFrom, span.activeTo, createdAt)
+
     /** The plan of [variations], in the order given. */
     fun toPlan(planId: String, variations: List<AutomationVariationEntity>): SweepPlan =
         SweepPlan(planId, variations.map { SweepEntry(it.label, toConfig(it)) })
@@ -42,7 +52,7 @@ class AutomationVariationMapper {
         return AutomationVariationEntity(
             id = AutomationIds.variation(variation.planId, variation.label), planId = variation.planId, label = variation.label,
             seq = variation.seq, state = variation.state, requestId = requestId, replacesLabel = variation.replacesLabel,
-            replacedByLabel = variation.replacedByLabel, activeFrom = variation.activeFrom, archivedAt = variation.archivedAt,
+            replacedByLabel = variation.replacedByLabel, activeFrom = variation.activeFrom, passiveSince = variation.passiveSince,
             createdAt = variation.createdAt, strategyName = config.strategyName, strategyVersion = config.strategyVersion,
             notional = config.notional, minMarketCapUsd = config.minMarketCapUsd, transactionCostSol = config.transactionCostSol,
             minSignalSol = requireNotNull(config.minSignalSol) { "A variation needs a minimum signal size label=${variation.label}" },

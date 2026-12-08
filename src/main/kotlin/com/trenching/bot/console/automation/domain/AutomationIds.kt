@@ -20,6 +20,9 @@ object AutomationIds {
     /** A variation's id, so the row for a label of a plan is the same one on every start. */
     fun variation(planId: String, label: String): String = sha256(planId, label)
 
+    /** An earlier span's id, so the span [spanSeq] of a label is stored once whatever retries. */
+    fun variationSpan(planId: String, label: String, spanSeq: Int): String = sha256(planId, label, spanSeq.toString())
+
     fun sweepRun(itemId: String, planId: String, label: String): String = sha256(itemId, planId, label)
 
     /** A history event's id, a name-based UUID of the item and the event's order, so it fits the column and a repeat of the write gets the same one. */

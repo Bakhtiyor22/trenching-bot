@@ -16,7 +16,15 @@ class InvalidAutomationRequestException(val field: String, val reason: String) :
 
 class VariationNotFoundException(label: String) : AutomationException("Unknown automation variation label=$label")
 
-class VariationArchivedException(label: String) : AutomationException("An archived variation cannot be edited label=$label")
+class VariationPassiveException(label: String) : AutomationException("A passive variation cannot be edited label=$label")
+
+/** [reason] is the sentence the console shows for the field `minSignalSol`: what the variation's stored minimum signal size would have to be. */
+class VariationNotActivatableException(label: String, val reason: String) :
+    AutomationException("The variation cannot be made active label=$label reason=$reason")
+
+/** A plan keeps at most [AutomationLimits.MAX_VARIATION_SPANS_PER_PLAN] earlier spans; the activation that would store one more is refused. */
+class VariationHistoryLimitReachedException(val planId: String) :
+    AutomationException("A plan keeps at most ${AutomationLimits.MAX_VARIATION_SPANS_PER_PLAN} earlier spans planId=$planId")
 
 class VariationUnchangedException(label: String) : AutomationException("The edit's configuration equals the variation's own label=$label")
 
@@ -32,7 +40,7 @@ class VariationLimitReachedException(val planId: String) :
 class VariationRequestReusedException(val requestId: String, val storedLabel: String) :
     AutomationException("A request id belongs to the one operation that stored it requestId=$requestId storedLabel=$storedLabel")
 
-class VariationBaselineException(label: String) : AutomationException("The agreed baseline cannot be edited or archived label=$label")
+class VariationBaselineException(label: String) : AutomationException("The agreed baseline cannot be edited or made passive label=$label")
 
 /** [code] is the most specific reason the edit's configuration was refused and [fields] the reason of each offending field. */
 class InvalidVariationConfigException(val fields: Map<String, String>, val code: ConfigErrorCode) :

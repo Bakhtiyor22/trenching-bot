@@ -2,6 +2,8 @@
 
 Accepted 2026-11-22 with the approved [editable variations plan](../plans/archive/20261122-editable-variations-and-variation-runs.md) (Key Decisions 1–5, Domain Rules 1, 4–10, 13 and 16), every open question answered as recommended. It supersedes the part of Decision 6 of [automated capture and sweep evaluation](20261102-automated-capture-and-sweep-evaluation.md) that fixes the sweep plan in code ("a changed list is a new plan id, never an edit"); the rest of that decision stands. The label an edit takes (Decision 2: the next number, never reused) is superseded by [variation version names](20261126-variation-version-names.md).
 
+**Amended (2026-12-08)** by [flat variation labels and a two-way state](20261208-flat-variation-labels-and-two-way-state.md): Decision 2's one-way state (`ARCHIVED`, only from active to archived) is now `ACTIVE` / `PASSIVE`, switchable both ways, and Decision 5's single life is a list of active spans. Decision 6 (forward-only) stands for activation too.
+
 ## Context
 
 A "variation" is a sweep entry: one `SimulationConfig` replayed on every captured buy. `decu-sweep-1` held `V00` (the agreed configuration) and `V01`–`V09` as the constant `SweepPlans.DECU_SWEEP_1`. Changing one meant a code change and a deploy, and a changed list had to be a new plan id, which starts scoring afresh (Decision 7). The user wants to change a variation's settings from the console and keep what the old settings produced.

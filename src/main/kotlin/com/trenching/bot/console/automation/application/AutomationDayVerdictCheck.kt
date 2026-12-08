@@ -25,7 +25,6 @@ import org.springframework.stereotype.Service
 @ConditionalOnAutomationEnabled
 class AutomationDayVerdictCheck(
     private val days: AutomationDayService,
-    private val variations: AutomationVariationViews,
     private val publisher: NotificationPublisher,
     private val properties: AutomationProperties,
     @param:Qualifier(SimulationClock.NAME) private val clock: Clock,
@@ -40,8 +39,7 @@ class AutomationDayVerdictCheck(
             val first = today.minusDays(properties.evaluationWindowSessions - 1L)
             val byDay = verdicts(first.date, today.date).groupBy { it.day }.toSortedMap()
             if (byDay.isEmpty()) return
-            val names = variations.names(properties.sweepPlan)
-            byDay.forEach { (day, rows) -> DayVerdictMessage.of(day, rows, names, rule)?.let(publisher::publish) }
+            byDay.forEach { (day, rows) -> DayVerdictMessage.of(day, rows, rule)?.let(publisher::publish) }
         } catch (e: Exception) {
             LogLine("Unexpected error while checking the trading days for a verdict to publish; the next hourly check tries again.").error(log, e)
         }

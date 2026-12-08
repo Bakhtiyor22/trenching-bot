@@ -1,16 +1,14 @@
-import { Alert, Button, Grid, Group, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { Alert, Button, Grid, Group, List, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import {
   readStored,
-  useArchiveVariation,
   useAutomationVariation,
   writeStored,
   type AutomationStatus,
   type AutomationVariation,
 } from '../../api/automation';
 import { ApiError } from '../../api/client';
-import { CodeText } from '../../components/PlainLanguage';
 import { useConfigDefaults } from '../../api/queries';
 import { KeyValueTable, Section } from '../../components/Panels';
 import { QueryView } from '../../components/QueryView';
@@ -19,14 +17,14 @@ import { paths, VARIATION_EDIT_PARAM } from '../../paths';
 import { formatSettingValue, SETTING_LABELS, type SettingField } from '../runs/configLabels';
 import { formValuesFrom } from '../runs/runForm';
 import {
+  baselineLabel,
   daySpanText,
-  editName,
-  nameOf,
+  nextVariationLabel,
   propertiesText,
   settingsOfProperties,
-  variationArchiveErrorText,
+  variationsMadeFrom,
+  variationSpans,
   variationText,
-  type VariationBook,
 } from './automationModel';
 import {
   AutomationFrame,
@@ -38,6 +36,7 @@ import {
 import { VariationEditForm, type VariationCreatedState } from './VariationEditForm';
 import { SweepRunsView } from './SweepRunsTable';
 import { useVariationBook } from './useVariationBook';
+import { VariationSwitch } from './VariationSwitch';
 
 /** The settings in display order, as the run detail lists them. */
 const SHOWN_SETTINGS = Object.keys(SETTING_LABELS) as SettingField[];
@@ -46,27 +45,23 @@ function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'AUTOMATION_VARIATION_NOT_FOUND';
 }
 
-/** Why Edit (and Archive) is not offered, or null when it is. */
-function editBlock(
-  variation: AutomationVariation,
-  baseline: string | null,
-  book: VariationBook,
-): string | null {
-  if (variation.state === 'ARCHIVED')
+/** Why Edit is not offered, or null when it is. */
+function editBlock(variation: AutomationVariation, baseline: string | null): string | null {
+  if (variation.state === 'PASSIVE')
     return variation.replacedByLabel
-      ? `Archived: edit its next version, ${book.name(variation.replacedByLabel)}, instead.`
-      : 'Archived variations cannot be edited.';
+      ? `Passive: make it active again to edit it, or edit ${variation.replacedByLabel}, made from it.`
+      : 'Passive: make it active again to edit it.';
   if (variation.label === baseline)
     return 'The agreed baseline every other variation is compared with; it is not editable.';
   return null;
 }
 
-function Settings({ variation, book }: { variation: AutomationVariation; book: VariationBook }) {
+function Settings({ variation }: { variation: AutomationVariation }) {
   const values = formValuesFrom(variation.config, null);
   const differs = new Set(settingsOfProperties(variation.differsFromAgreed));
   const changed = new Set(settingsOfProperties(variation.changedFromReplaced));
   return (
-    <Table verticalSpacing="xs" aria-label={`Settings of ${nameOf(variation)}`}>
+    <Table verticalSpacing="xs" aria-label={`Settings of ${variation.label}`}>
       <Table.Tbody>
         {SHOWN_SETTINGS.map((field) => (
           <Table.Tr key={field}>
@@ -85,7 +80,7 @@ function Settings({ variation, book }: { variation: AutomationVariation; book: V
                 )}
                 {changed.has(field) && variation.replacesLabel && (
                   <Text span size="xs" c="dimmed">
-                    changed from {book.name(variation.replacesLabel)}
+                    changed from {variation.replacesLabel}
                   </Text>
                 )}
               </Group>
@@ -107,12 +102,60 @@ function Settings({ variation, book }: { variation: AutomationVariation; book: V
   );
 }
 
-function Lineage({
+/** Each span the variation was active, oldest first, on the automation clock; then passive since, when it is. */
+function StatusHistory({
   variation,
   status,
 }: {
   variation: AutomationVariation;
   status: AutomationStatus;
+}) {
+  const spans = variationSpans(variation);
+  return (
+    <List size="sm" spacing={6} aria-label={`Status history of ${variation.label}`}>
+      {spans.map((span, i) => (
+        <List.Item key={i}>
+          <Text size="sm">
+            Active from{' '}
+            {span.activeFrom ? (
+              <ZoneTime iso={span.activeFrom} zone={status.zone} withDate />
+            ) : (
+              "the plan's start"
+            )}{' '}
+            to{' '}
+            {span.activeTo ? (
+              <ZoneTime iso={span.activeTo} zone={status.zone} withDate />
+            ) : (
+              <Text span inherit fw={600}>
+                now
+              </Text>
+            )}
+          </Text>
+        </List.Item>
+      ))}
+      {variation.state === 'PASSIVE' && (
+        <List.Item>
+          <Text size="sm">
+            <Text span inherit fw={600}>
+              Passive since
+            </Text>{' '}
+            <ZoneTime iso={variation.passiveSince} zone={status.zone} withDate />
+          </Text>
+        </List.Item>
+      )}
+    </List>
+  );
+}
+
+function History({
+  variation,
+  status,
+  madeFromIt,
+}: {
+  variation: AutomationVariation;
+  status: AutomationStatus;
+  /** Every version made from it by an edit, in number order; empty while the list is not loaded. */
+  madeFromIt: AutomationVariation[];
 }) {
   const none = (
     <Text span size="sm" c="dimmed">
@@ -120,63 +163,52 @@ function Lineage({
     </Text>
   );
   return (
-    <KeyValueTable
-      rows={[
-        ['State', <VariationStateChip key="state" state={variation.state} />],
-        [
-          'Replayed on buys captured',
-          variation.activeFrom ? (
-            <Group key="from" gap={6} wrap="wrap">
-              <Text span size="sm">
-                from
-              </Text>
-              <ZoneTime iso={variation.activeFrom} zone={status.zone} withDate />
-            </Group>
-          ) : (
-            <Text key="from" span size="sm">
-              since the plan began
-            </Text>
-          ),
-        ],
-        [
-          'Archived',
-          variation.archivedAt ? (
-            <ZoneTime key="archived" iso={variation.archivedAt} zone={status.zone} withDate />
-          ) : (
-            none
-          ),
-        ],
-        [
-          'Replaces',
-          variation.replacesLabel ? (
-            <Stack key="replaces" gap={0}>
-              <VariationLink label={variation.replacesLabel} />
-              {variation.changedFromReplaced.length > 0 && (
-                <Text size="xs" c="dimmed">
-                  changed: {propertiesText(variation.changedFromReplaced, variation.config)}
-                </Text>
-              )}
-            </Stack>
-          ) : (
-            none
-          ),
-        ],
-        [
-          'Replaced by',
-          variation.replacedByLabel ? (
-            <VariationLink key="by" label={variation.replacedByLabel} />
-          ) : (
-            none
-          ),
-        ],
-        [
-          'Plan',
-          <Text key="plan" span size="sm" ff="monospace">
-            {variation.planId}
-          </Text>,
-        ],
-      ]}
-    />
+    <Stack gap="md">
+      <KeyValueTable
+        rows={[
+          ['State', <VariationStateChip key="state" state={variation.state} />],
+          [
+            'Made from',
+            variation.replacesLabel ? (
+              <Stack key="from" gap={0}>
+                <VariationLink label={variation.replacesLabel} />
+                {variation.changedFromReplaced.length > 0 && (
+                  <Text size="xs" c="dimmed">
+                    changed: {propertiesText(variation.changedFromReplaced, variation.config)}
+                  </Text>
+                )}
+              </Stack>
+            ) : (
+              none
+            ),
+          ],
+          [
+            'Versions made from it',
+            madeFromIt.length > 0 ? (
+              <Group key="made" gap={8} wrap="wrap">
+                {madeFromIt.map((v) => (
+                  <VariationLink key={v.label} label={v.label} />
+                ))}
+              </Group>
+            ) : (
+              none
+            ),
+          ],
+          [
+            'Plan',
+            <Text key="plan" span size="sm" ff="monospace">
+              {variation.planId}
+            </Text>,
+          ],
+        ]}
+      />
+      <Stack gap={6}>
+        <Text size="sm" fw={600}>
+          Status history
+        </Text>
+        <StatusHistory variation={variation} status={status} />
+      </Stack>
+    </Stack>
   );
 }
 
@@ -184,29 +216,21 @@ function Notices({
   variation,
   status,
   state,
-  book,
 }: {
   variation: AutomationVariation;
   status: AutomationStatus;
   /** What the form passed when it opened this page; null on any later visit or reload. */
   state: VariationCreatedState | null;
-  book: VariationBook;
 }) {
-  const name = nameOf(variation);
-  if (variation.state === 'ARCHIVED')
+  const name = variation.label;
+  if (variation.state === 'PASSIVE')
     return (
-      <Alert color="gray" variant="light" title={`${name} is archived`}>
+      <Alert color="gray" variant="light" title={`${name} is passive`}>
         <Text size="sm">
-          Since <ZoneTime iso={variation.archivedAt} zone={status.zone} withDate /> it is no longer
-          replayed on new buys. Its runs and trading days below stay as they were.
-          {variation.replacedByLabel ? (
-            <>
-              {' '}
-              <VariationLink label={variation.replacedByLabel} /> replaces it.
-            </>
-          ) : (
-            ' It was archived on its own: nothing replaces it.'
-          )}
+          Since <ZoneTime iso={variation.passiveSince} zone={status.zone} withDate /> it is no
+          longer replayed on new buys. Its runs and trading days below stay as they were. Activate
+          makes it run again on buys captured from then on; buys captured while it is passive are
+          never replayed for it.
         </Text>
       </Alert>
     );
@@ -227,7 +251,7 @@ function Notices({
       </Alert>
     );
   }
-  const replaced = book.name(variation.replacesLabel);
+  const replaced = variation.replacesLabel;
   const justCreated = state?.createdFrom === variation.replacesLabel;
   return (
     <Alert
@@ -238,7 +262,7 @@ function Notices({
           ? state.created
             ? `${name} created`
             : `${name} was already created by this edit`
-          : `${name} replaces ${replaced}`
+          : `${name} made from ${replaced}`
       }
       role="status"
     >
@@ -254,56 +278,6 @@ function Notices({
         first runs appear with the next captured buy.
       </Text>
     </Alert>
-  );
-}
-
-/**
- * Archive without a replacement, after a confirmation: the variation stops being replayed on new buys; its runs, days
- * and history stay, and it stays listed as archived. There is no un-archive, so the confirmation says so.
- */
-function ArchiveAction({ variation }: { variation: AutomationVariation }) {
-  const [open, setOpen] = useState(false);
-  const archive = useArchiveVariation(variation.label);
-  const name = nameOf(variation);
-  const close = () => {
-    setOpen(false);
-    archive.reset();
-  };
-  return (
-    <>
-      <Button size="xs" variant="default" onClick={() => setOpen(true)}>
-        Archive
-      </Button>
-      <Modal opened={open} onClose={close} title={`Archive ${name}?`} centered>
-        <Stack gap="md">
-          <Text size="sm">
-            {name} stops being replayed on new buys. Its runs, trading days and history stay where
-            they are, and it stays listed as archived. Nothing replaces it, and it can&apos;t be
-            made active again.
-          </Text>
-          {archive.error != null && (
-            <Alert color="red" variant="light" title="Not archived" role="alert">
-              <Stack gap="xs">
-                <Text size="sm">{variationArchiveErrorText(archive.error, name)}</Text>
-                {archive.error instanceof ApiError && <CodeText code={archive.error.code} />}
-              </Stack>
-            </Alert>
-          )}
-          <Group justify="flex-end" gap="sm">
-            <Button variant="default" onClick={close} disabled={archive.isPending}>
-              Cancel
-            </Button>
-            <Button
-              color="red"
-              loading={archive.isPending}
-              onClick={() => archive.mutate(undefined, { onSuccess: () => setOpen(false) })}
-            >
-              Archive {name}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-    </>
   );
 }
 
@@ -366,7 +340,7 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
   if (query.data === undefined && isNotFound(query.error))
     return (
       <EmptyState
-        title={`No variation ${book.name(label)}`}
+        title={`No variation ${label}`}
         description="The plan has no variation under this label. Labels are never reused, so a link to one that never existed stays empty."
         action={
           <Button component={Link} to={paths.automationVariations} variant="default">
@@ -385,14 +359,13 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
       {(variation) => {
         // Until the list names the baseline, a variation that differs from nothing agreed is taken to be it, so the
         // baseline is never offered for editing by mistake.
-        const baseline =
-          book.baseline ?? (variation.differsFromAgreed.length === 0 ? variation.label : null);
-        const blocked = editBlock(variation, baseline, book);
+        const baseline = baselineOrSelf(book.baseline, variation);
+        const blocked = editBlock(variation, baseline);
         const canEdit = blocked == null;
-        const name = nameOf(variation);
+        const name = variation.label;
         return (
           <Stack gap="lg">
-            <Notices variation={variation} status={status} state={created} book={book} />
+            <Notices variation={variation} status={status} state={created} />
             {editing && canEdit ? (
               defaults.data ? (
                 <VariationEditForm
@@ -400,7 +373,7 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
                   variation={variation}
                   limits={defaults.data.limits}
                   captureMinSol={status.captureMinSignalSol}
-                  savesAs={editName(variation)}
+                  savesAs={nextVariationLabel(book.variations)}
                   onCancel={() => setEditing(false)}
                 />
               ) : defaults.isError ? (
@@ -420,12 +393,9 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
                     hint={variationText(variation)}
                     actions={
                       canEdit ? (
-                        <Group gap="xs">
-                          <ArchiveAction variation={variation} />
-                          <Button size="xs" onClick={() => setEditing(true)}>
-                            Edit
-                          </Button>
-                        </Group>
+                        <Button size="xs" onClick={() => setEditing(true)}>
+                          Edit
+                        </Button>
                       ) : (
                         <Tooltip label={blocked} multiline w={260}>
                           <Button
@@ -447,16 +417,20 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
                           {blocked}
                         </Text>
                       )}
-                      <Settings variation={variation} book={book} />
+                      <Settings variation={variation} />
                     </Stack>
                   </Section>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 5 }}>
                   <Section
-                    title="Lineage"
-                    hint="An edit archives a variation and saves its next version (V03 → V03.1); a new variation takes the next base number. Names are never reused."
+                    title="History"
+                    hint="Where it comes from, the versions made from it, and each span it was active, on the automation clock. Numbers are never reused."
                   >
-                    <Lineage variation={variation} status={status} />
+                    <History
+                      variation={variation}
+                      status={status}
+                      madeFromIt={variationsMadeFrom(book.variations, variation.label)}
+                    />
                   </Section>
                 </Grid.Col>
               </Grid>
@@ -473,7 +447,7 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
                 emptyText={
                   variation.state === 'ACTIVE'
                     ? `${name} has no runs yet: it runs on the next captured buy.`
-                    : `${name} was archived before any buy was replayed under it.`
+                    : `${name} was made passive before any buy was replayed under it.`
                 }
               />
             </Section>
@@ -484,20 +458,36 @@ function Detail({ label, status }: { label: string; status: AutomationStatus }) 
   );
 }
 
+/**
+ * Until the list names the baseline, a variation that differs from nothing agreed is taken to be it, so the baseline is
+ * never offered for editing or switching by mistake.
+ */
+function baselineOrSelf(baseline: string | null, variation: AutomationVariation): string | null {
+  return baseline ?? baselineLabel([variation]);
+}
+
+/** The header's Activate / Deactivate, once the variation is loaded. */
+function HeaderSwitch({ label }: { label: string }) {
+  const variation = useAutomationVariation(label).data;
+  const book = useVariationBook();
+  if (!variation) return null;
+  return (
+    <VariationSwitch variation={variation} baseline={baselineOrSelf(book.baseline, variation)} />
+  );
+}
+
 export function VariationDetailPage() {
   const { label = '' } = useParams();
-  const book = useVariationBook();
-  const name = book.name(label);
   return (
     <AutomationFrame
-      title={`Variation ${name}`}
+      title={`Variation ${label}`}
       breadcrumbs={[
         { label: 'Automation', to: paths.automation },
         { label: 'Variations', to: paths.automationVariations },
-        { label: name },
+        { label },
       ]}
-      description="Its settings, where it comes from, and every buy it was replayed on."
-      actions={null}
+      description="Its settings, where it comes from, its status history, and every buy it was replayed on."
+      actions={<HeaderSwitch key={label} label={label} />}
     >
       {(status) => <Detail key={label} label={label} status={status} />}
     </AutomationFrame>

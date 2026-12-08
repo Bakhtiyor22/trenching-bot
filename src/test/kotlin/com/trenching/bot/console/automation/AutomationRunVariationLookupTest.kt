@@ -8,17 +8,20 @@ import com.trenching.bot.console.automation.application.AutomationVariationViews
 import com.trenching.bot.console.automation.domain.AutomationLimits
 import com.trenching.bot.console.automation.domain.Variation
 import com.trenching.bot.console.automation.domain.VariationState
+import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationSpanRepository
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verifyNoInteractions
 
 class AutomationRunVariationLookupTest : AutomationDatabaseTest() {
-    private val lookup get() = AutomationRunVariationLookup(sweepRuns, variationRows, AutomationVariationViews(variationRows, variationMapper), AutomationFixtures.properties())
+    private val lookup get() = AutomationRunVariationLookup(sweepRuns, variationRows, variationViews, AutomationFixtures.properties())
 
     @Test
-    fun `a run lists the configured plan's labels ordered by their names, not as text and not by creation`() {
+    fun `a run lists the configured plan's labels ordered by their sequence numbers, not as text`() {
         items.save(item(1, "s1", blockTime = EVENING))
         val edit = AutomationVariationRows(variationRows, variationMapper).edit("V03", EVENING, "request-1").label
         sweepRuns.saveAll(listOf(
@@ -29,8 +32,19 @@ class AutomationRunVariationLookupTest : AutomationDatabaseTest() {
             sweepRun("r5", "item-1", "V02", runId = "run-a"),
         ))
 
-        assertEquals("V10", edit, "the edit of V03 is stored as V10, the legacy label, and named V03.1")
-        assertEquals(mapOf("run-a" to listOf("V02", "V03", edit, "V04", "V09")), lookup.labels(listOf("run-a")))
+        assertEquals("V10", edit, "the edit of V03 is stored under the label of its sequence number")
+        assertEquals(mapOf("run-a" to listOf("V02", "V03", "V04", "V09", edit)), lookup.labels(listOf("run-a")))
+    }
+
+    @Test
+    fun `the labels of a run are ordered without reading any span`() {
+        items.save(item(1, "s1", blockTime = EVENING))
+        sweepRuns.saveAll(listOf(sweepRun("r1", "item-1", "V04", runId = "run-a"), sweepRun("r2", "item-1", "V02", runId = "run-a")))
+        val spans = mock(AutomationVariationSpanRepository::class.java)
+        val lookup = AutomationRunVariationLookup(sweepRuns, variationRows, AutomationVariationViews(variationRows, spans, variationMapper), AutomationFixtures.properties())
+
+        assertEquals(mapOf("run-a" to listOf("V02", "V04")), lookup.labels(listOf("run-a")))
+        verifyNoInteractions(spans)
     }
 
     @Test
@@ -64,16 +78,16 @@ class AutomationRunVariationLookupTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `names are read only where they are needed, so a broken line fails the labels of a run but not an empty page or a hash read`() {
+    fun `a stored dotted label and a three-digit label are placed by their sequence numbers, V09 before V10 before V100`() {
         items.save(item(1, "s1", blockTime = EVENING))
         val config = variationMapper.toConfig(checkNotNull(variationRows.findOneByPlanIdAndLabel("decu-sweep-1", "V05")))
-        variationRows.saveAndFlush(variationMapper.toEntity(Variation("decu-sweep-1", "V10", 10, VariationState.ACTIVE, config, EVENING, null, "V77", null, EVENING)))
-        sweepRuns.save(sweepRun("r1", "item-1", "V03", runId = "run-a").apply { configurationHash = "hash-1" })
+        listOf("V10" to 10, "V03.3" to 11, "V100" to 12).forEach { (label, seq) ->
+            variationRows.saveAndFlush(variationMapper.toEntity(Variation("decu-sweep-1", label, seq, VariationState.ACTIVE, config, EVENING, null, null, null, EVENING, emptyList()), "req-$seq"))
+        }
+        sweepRuns.saveAll(listOf("V100", "V03.3", "V10", "V09").mapIndexed { n, label -> sweepRun("r$n", "item-1", label, runId = "run-a") })
 
+        assertEquals(mapOf("run-a" to listOf("V09", "V10", "V03.3", "V100")), lookup.labels(listOf("run-a")))
         assertEquals(emptyMap(), lookup.labels(listOf("run-none")))
-        assertEquals(setOf("hash-1"), lookup.configurationHashes("V03"))
-        assertNull(lookup.configurationHashes("V99"))
-        assertFailsWith<IllegalStateException> { lookup.labels(listOf("run-a")) }
     }
 
     @Test
@@ -83,12 +97,12 @@ class AutomationRunVariationLookupTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `an archived variation filters like an active one`() {
+    fun `a passive variation filters like an active one`() {
         items.save(item(1, "s1", blockTime = EVENING))
         val edit = AutomationVariationRows(variationRows, variationMapper).edit("V03", EVENING, "request-1").label
         sweepRuns.save(sweepRun("r1", "item-1", "V03", runId = "run-a").apply { configurationHash = "hash-1" })
 
-        assertEquals(setOf("hash-1"), lookup.configurationHashes("V03"), "V03 is archived by its edit")
+        assertEquals(setOf("hash-1"), lookup.configurationHashes("V03"), "V03 is passive by its edit")
         assertEquals(emptySet(), lookup.configurationHashes(edit))
     }
 

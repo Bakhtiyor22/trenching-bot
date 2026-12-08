@@ -472,10 +472,10 @@ export function variationText(
     : propertiesText(variation.differsFromAgreed, variation.config);
 }
 
-/** The plan's variations as the pages need them: names, order, state, the baseline and lookups. */
+/** The plan's variations as the pages need them: order, state, the baseline and lookups. */
 export interface VariationBook {
   planId: string | null;
-  /** By name (the API's order), active and archived. */
+  /** In sequence order (the API's order), active and passive. */
   variations: AutomationVariation[];
   /**
    * The variation every other one is compared with: the active one that differs from nothing agreed. Null while the
@@ -483,65 +483,126 @@ export interface VariationBook {
    */
   baseline: string | null;
   find(label: string): AutomationVariation | undefined;
-  /**
-   * What people see for a label: its name (`V03.1` for the legacy label V10), or the label itself while the book has
-   * not loaded or does not hold it. Links keep using the label.
-   */
-  name(label: string): string;
-  /** True for a variation the book holds as archived; false for an active or unknown one. */
-  archived(label: string): boolean;
+  /** True for a variation the book holds as passive; false for an active or unknown one. */
+  passive(label: string): boolean;
   /** The variation's short text, or null for a label the book does not hold. */
   describe(label: string): string | null;
-  /** `labels` in name order; labels the book does not hold go last, sorted. */
+  /** `labels` in sequence order; labels the book does not hold go last, sorted. */
   order(labels: Iterable<string>): string[];
 }
 
-/** A variation's name, or its label from a backend that sends none. */
-export function nameOf(variation: Pick<AutomationVariation, 'label' | 'name'>): string {
-  return variation.name ?? variation.label;
-}
-
-const NAME = /^V(\d+)(?:\.(\d+))?$/;
-
-/**
- * The name an edit of `variation` is saved as: the next revision in its line, `V03.2` → `V03.3`, `V04` → `V04.1`. The
- * backend stores it under the same label. Null for a name outside that shape.
- */
-export function editName(variation: Pick<AutomationVariation, 'label' | 'name'>): string | null {
-  const match = NAME.exec(nameOf(variation));
-  if (!match) return null;
-  return `V${match[1]}.${Number(match[2] ?? 0) + 1}`;
+/** A label of `seq`: `V` and the number, two digits at least (V07, V17, V100), as the backend stores it. */
+export function labelOfSeq(seq: number): string {
+  return `V${String(seq).padStart(2, '0')}`;
 }
 
 /**
- * The name a new variation gets: `V` and one more than the highest number any label starts with, two digits at least
- * (V16 after the legacy labels V10–V15). Only a forecast for the form's text: the backend names what it stores.
+ * The label the next create or edit is stored under: `V` and one more than the highest sequence number of any
+ * variation, active or passive. Only a forecast for the form's text (another save may come first): the backend
+ * numbers what it stores. Null while no variation is known.
  */
-export function newVariationName(book: Pick<VariationBook, 'variations'>): string | null {
-  const numbers = book.variations
-    .map((v) => /^V(\d+)/.exec(v.label)?.[1])
-    .filter((n): n is string => n != null)
-    .map(Number);
-  if (numbers.length === 0) return null;
-  return `V${String(Math.max(...numbers) + 1).padStart(2, '0')}`;
+export function nextVariationLabel(variations: ReadonlyArray<Pick<AutomationVariation, 'seq'>>) {
+  if (variations.length === 0) return null;
+  return labelOfSeq(Math.max(...variations.map((v) => v.seq)) + 1);
+}
+
+/** The label of the highest-numbered variation, the latest version stored; null for none. */
+export function latestVariationLabel(
+  variations: ReadonlyArray<Pick<AutomationVariation, 'seq' | 'label'>>,
+): string | null {
+  let latest: Pick<AutomationVariation, 'seq' | 'label'> | null = null;
+  for (const v of variations) if (latest == null || v.seq > latest.seq) latest = v;
+  return latest?.label ?? null;
+}
+
+/** Every variation made from `label` by an edit (its `replacesLabel` is `label`), in sequence order. */
+export function variationsMadeFrom(
+  variations: ReadonlyArray<AutomationVariation>,
+  label: string,
+): AutomationVariation[] {
+  return variations.filter((v) => v.replacesLabel === label).sort((a, b) => a.seq - b.seq);
+}
+
+/** One span of a variation's status history: active from `activeFrom` (null: the plan's start) to `activeTo`. */
+export interface VariationSpanRow {
+  activeFrom: string | null;
+  /** Null while the span is still open: the variation is active now. */
+  activeTo: string | null;
+  /** The span the row's own `activeFrom` / `passiveSince` describe; every other one is an earlier span. */
+  current: boolean;
+}
+
+/** Every span a variation was active, oldest first: the earlier spans, then the current one. */
+export function variationSpans(
+  variation: Pick<AutomationVariation, 'earlierSpans' | 'activeFrom' | 'passiveSince'>,
+): VariationSpanRow[] {
+  return [
+    ...(variation.earlierSpans ?? []).map((s) => ({ ...s, current: false })),
+    { activeFrom: variation.activeFrom, activeTo: variation.passiveSince, current: true },
+  ];
+}
+
+/** The Variations page's tabs; All is the default. */
+export const VARIATION_TABS = ['all', 'active', 'passive'] as const;
+export type VariationTab = (typeof VARIATION_TABS)[number];
+/** Number order of the Variations table; newest first is the default, so the latest version is on top. */
+export const VARIATION_SORTS = ['newest', 'oldest'] as const;
+export type VariationSort = (typeof VARIATION_SORTS)[number];
+
+/** How many variations each tab holds. */
+export function variationTabCounts(
+  variations: ReadonlyArray<Pick<AutomationVariation, 'state'>>,
+): Record<VariationTab, number> {
+  const active = variations.filter((v) => v.state === 'ACTIVE').length;
+  return { all: variations.length, active, passive: variations.length - active };
+}
+
+/** "12 active · 9 passive · 21 versions". */
+export function variationSummaryText(counts: Record<VariationTab, number>): string {
+  return `${counts.active} active · ${counts.passive} passive · ${counts.all} ${counts.all === 1 ? 'version' : 'versions'}`;
+}
+
+/**
+ * The rows a Variations view shows: those of `tab` whose label or "changes from the agreed strategy" text contains
+ * `search` (case and surrounding spaces ignored), by number in `sort` order.
+ */
+export function visibleVariations(
+  variations: ReadonlyArray<AutomationVariation>,
+  { tab, search, sort }: { tab: VariationTab; search: string; sort: VariationSort },
+): AutomationVariation[] {
+  const needle = search.trim().toLowerCase();
+  return variations
+    .filter(
+      (v) => tab === 'all' || (tab === 'active' ? v.state === 'ACTIVE' : v.state === 'PASSIVE'),
+    )
+    .filter(
+      (v) =>
+        needle === '' ||
+        v.label.toLowerCase().includes(needle) ||
+        variationText(v).toLowerCase().includes(needle),
+    )
+    .sort((a, b) => (sort === 'newest' ? b.seq - a.seq : a.seq - b.seq));
+}
+
+/** The baseline's label: the active variation that differs from nothing agreed; null when none does. */
+export function baselineLabel(
+  variations: ReadonlyArray<Pick<AutomationVariation, 'label' | 'state' | 'differsFromAgreed'>>,
+): string | null {
+  return (
+    variations.find((v) => v.state === 'ACTIVE' && v.differsFromAgreed.length === 0)?.label ?? null
+  );
 }
 
 export function variationBook(list: AutomationVariationList | null | undefined): VariationBook {
   const variations = list?.items ?? [];
   const byLabel = new Map(variations.map((v) => [v.label, v]));
-  const rank = new Map(variations.map((v, i) => [v.label, i]));
-  const baseline =
-    variations.find((v) => v.state === 'ACTIVE' && v.differsFromAgreed.length === 0)?.label ?? null;
+  const baseline = baselineLabel(variations);
   return {
     planId: list?.planId ?? null,
     variations,
     baseline,
     find: (label) => byLabel.get(label),
-    name: (label) => {
-      const variation = byLabel.get(label);
-      return variation ? nameOf(variation) : label;
-    },
-    archived: (label) => byLabel.get(label)?.state === 'ARCHIVED',
+    passive: (label) => byLabel.get(label)?.state === 'PASSIVE',
     describe: (label) => {
       const variation = byLabel.get(label);
       return variation ? variationText(variation) : null;
@@ -549,16 +610,16 @@ export function variationBook(list: AutomationVariationList | null | undefined):
     order: (labels) =>
       [...new Set(labels)].sort(
         (a, b) =>
-          (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER) ||
-          a.localeCompare(b),
+          (byLabel.get(a)?.seq ?? Number.MAX_SAFE_INTEGER) -
+            (byLabel.get(b)?.seq ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b),
       ),
   };
 }
 
-/** "V03.1 · take profit 80%": the name and what it changes, or the bare name when its text is unknown. */
+/** "V10 · dip window 90 s": the label and what it changes, or the bare label when its text is unknown. */
 export function variationName(book: VariationBook, label: string): string {
   const text = book.describe(label);
-  return text ? `${book.name(label)} · ${text}` : book.name(label);
+  return text ? `${label} · ${text}` : label;
 }
 
 /** One setting changed in the edit form: its label and both values in words ("Take profit", "55%", "80%"). */
@@ -625,21 +686,17 @@ export function editFieldReasons(fields: Record<string, string>): Record<string,
 }
 
 /** Why an edit was refused or failed, in plain words, for the variation `label`. */
-export function variationEditErrorText(
-  error: unknown,
-  label: string,
-  nameOfLabel: (label: string) => string = (other) => other,
-): string {
+export function variationEditErrorText(error: unknown, label: string): string {
   if (!(error instanceof ApiError))
     return error instanceof Error ? error.message : 'Unexpected error.';
   switch (error.code) {
-    case 'VARIATION_ARCHIVED':
-      return `${label} has been archived meanwhile, so it can't be edited any more. Its replacement, shown above once the page refreshes, can be.`;
+    case 'VARIATION_PASSIVE':
+      return `${label} has been made passive meanwhile, so it can't be edited. Make it active again first, or edit its newer version.`;
     case 'VARIATION_UNCHANGED':
       return `These settings are exactly ${label}'s own. Change at least one setting to save a new variation.`;
     case 'VARIATION_DUPLICATE': {
       const other = error.fields.label;
-      return `${other ? `Active variation ${nameOfLabel(other)}` : 'Another active variation'} already has exactly these settings, so a copy would only replay the same strategy twice.`;
+      return `${other ? `Active variation ${other}` : 'Another active variation'} already has exactly these settings, so a copy would only replay the same strategy twice.`;
     }
     case 'VARIATION_BASELINE':
       return `${label} is the agreed baseline every other variation is compared with, so it can't be edited.`;
@@ -662,25 +719,45 @@ export function variationEditErrorText(
   }
 }
 
-/** Why archiving the variation `name` was refused or failed, in plain words. */
-export function variationArchiveErrorText(error: unknown, name: string): string {
-  if (error instanceof ApiError && error.code === 'VARIATION_BASELINE')
-    return `${name} is the agreed baseline every other variation is compared with, so it can't be archived.`;
-  if (error instanceof ApiError && error.code === NETWORK_ERROR)
-    return 'The backend could not be reached, so it is not known whether it was archived. Archiving again is safe: an archived variation stays as it is.';
-  return variationEditErrorText(error, name);
+/** Why switching the variation `label` active or passive was refused or failed, in plain words. */
+export function variationSwitchErrorText(
+  error: unknown,
+  label: string,
+  to: 'activate' | 'deactivate',
+): string {
+  if (!(error instanceof ApiError))
+    return error instanceof Error ? error.message : 'Unexpected error.';
+  switch (error.code) {
+    case 'VARIATION_BASELINE':
+      return `${label} is the agreed baseline every other variation is compared with, so it always stays active.`;
+    case 'VARIATION_DUPLICATE': {
+      const other = error.fields.label;
+      return `${other ? `Active variation ${other}` : 'Another active variation'} already has exactly ${label}'s settings, so both would replay the same strategy twice. ${label} stays passive.`;
+    }
+    case 'VARIATION_NOT_ACTIVATABLE': {
+      const reason = error.fields.minSignalSol;
+      return `${label}'s minimum signal size is missing or below the capture filter, so it could never apply and stays passive.${reason ? ` Minimum signal size: ${reason}.` : ''}`;
+    }
+    case 'VARIATION_HISTORY_LIMIT_REACHED':
+      return `The plan's status history is full, so no variation can be made active again. ${label} stays passive.`;
+    case 'AUTOMATION_CONFLICT':
+      return `${label} was changed at the same moment, so nothing was switched. Its current state is shown again; try once more if still needed.`;
+    case 'AUTOMATION_VARIATION_NOT_FOUND':
+      return `The backend has no variation ${label}.`;
+    case NETWORK_ERROR:
+      return `The backend could not be reached, so it is not known whether ${label} was ${to === 'activate' ? 'made active' : 'made passive'}. Trying again is safe: asking for the state it already has changes nothing.`;
+    default:
+      return error.message;
+  }
 }
 
 /** Why creating a variation was refused or failed, in plain words; the edit's own refusals do not apply. */
-export function variationCreateErrorText(
-  error: unknown,
-  nameOfLabel: (label: string) => string = (other) => other,
-): string {
+export function variationCreateErrorText(error: unknown): string {
   if (error instanceof ApiError && error.code === 'AUTOMATION_CONFLICT')
     return 'Another variation was saved at the same moment, so this one was not. Create it again.';
   if (error instanceof ApiError && error.code === NETWORK_ERROR)
     return 'The backend could not be reached, so it is not known whether the variation was created. Creating it again sends the same request: it cannot create it twice.';
-  return variationEditErrorText(error, '', nameOfLabel);
+  return variationEditErrorText(error, '');
 }
 
 const EDIT_UNPLACED_SUBJECTS: Record<string, string> = {

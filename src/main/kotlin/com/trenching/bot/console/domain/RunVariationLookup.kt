@@ -2,14 +2,14 @@ package com.trenching.bot.console.domain
 
 /**
  * The sweep variations of runs, found from the automation's sweep rows; a run no variation produced has no entry. The lookup
- * returns each run's labels ordered by name.
+ * returns each run's labels in sequence order.
  */
 interface RunVariationLookup {
     fun labels(runIds: Collection<String>): Map<String, List<String>>
 
     /**
      * The distinct configuration hashes [label]'s sweep runs ran with, at most a bounded number: null when the plan has no variation
-     * with that label, archived ones included, and empty when it has one that has not run.
+     * with that label, passive ones included, and empty when it has one that has not run.
      */
     fun configurationHashes(label: String): Set<String>?
 

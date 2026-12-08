@@ -70,6 +70,7 @@ import {
 import { RetryBuy, RetryFailedBuys } from './RetryControls';
 import { Scoreboard } from './Scoreboard';
 import { TraceTimeline } from './TraceTimeline';
+import { useVariationBook } from './useVariationBook';
 
 const STEP_NAMES: Record<AutomationStep, string> = {
   CREATE_SESSION: 'session',
@@ -321,12 +322,14 @@ function SelectedBuy({
   live: boolean;
 }) {
   const detail = useAutomationItem(itemId, { poll: live });
+  const book = useVariationBook();
   return (
     <QueryView query={detail} loadingLabel="Loading the buy…" errorTitle="Buy unavailable">
       {({ item, sweepRuns }) => {
-        const runs = [...sweepRuns].sort((a, b) => a.label.localeCompare(b.label));
+        const order = book.order(sweepRuns.map((r) => r.label));
+        const runs = [...sweepRuns].sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
         const comparable = [...sweepRuns.filter((r) => r.runId)].sort(compareWorstDesc);
-        const baseline = comparable.find((r) => r.label === 'V00');
+        const baseline = comparable.find((r) => r.label === book.baseline);
         const compared = [baseline, ...comparable.filter((r) => r !== baseline)]
           .filter((r): r is NonNullable<typeof r> => r != null)
           .slice(0, MAX_COMPARED)
@@ -415,51 +418,57 @@ function SelectedBuy({
                     : '.'}
                 </Text>
               ) : (
-                <ScrollArea type="auto">
-                  <Table miw={820} verticalSpacing="xs" aria-label="Sweep runs of this buy">
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th className="console-sticky">Variation</Table.Th>
-                        <Table.Th>What happened</Table.Th>
-                        <Table.Th>Counts as a signal</Table.Th>
-                        <Table.Th ta="right">Realized</Table.Th>
-                        <Table.Th ta="right">Worst case</Table.Th>
-                        <Table.Th>Run</Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {runs.map((r) => (
-                        <Table.Tr key={r.label}>
-                          <Table.Th scope="row" fw={400} className="console-sticky">
-                            <VariationLabel label={r.label} />
-                          </Table.Th>
-                          <Table.Td>
-                            <OutcomeText outcome={r.outcome} positionState={r.positionState} />
-                          </Table.Td>
-                          <Table.Td>
-                            <Text size="sm" c={r.signal ? undefined : 'dimmed'}>
-                              {r.signal
-                                ? decimalSign(r.realizedPnl) === 0 &&
-                                  decimalSign(r.worstCasePnl) === 0
-                                  ? 'Yes, 0 P&L'
-                                  : 'Yes'
-                                : 'No'}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td ta="right">
-                            <SolValue value={r.realizedPnl} />
-                          </Table.Td>
-                          <Table.Td ta="right">
-                            <SolValue value={r.worstCasePnl} strong />
-                          </Table.Td>
-                          <Table.Td>
-                            <RunLink runId={r.runId} />
-                          </Table.Td>
+                <Stack gap={4}>
+                  <Text size="sm" c="dimmed">
+                    {formatCount(runs.length)} sweep {runs.length === 1 ? 'run' : 'runs'}: one per
+                    variation active when this buy was replayed.
+                  </Text>
+                  <ScrollArea type="auto">
+                    <Table miw={820} verticalSpacing="xs" aria-label="Sweep runs of this buy">
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th className="console-sticky">Variation</Table.Th>
+                          <Table.Th>What happened</Table.Th>
+                          <Table.Th>Counts as a signal</Table.Th>
+                          <Table.Th ta="right">Realized</Table.Th>
+                          <Table.Th ta="right">Worst case</Table.Th>
+                          <Table.Th>Run</Table.Th>
                         </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                </ScrollArea>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {runs.map((r) => (
+                          <Table.Tr key={r.label}>
+                            <Table.Th scope="row" fw={400} className="console-sticky">
+                              <VariationLabel label={r.label} />
+                            </Table.Th>
+                            <Table.Td>
+                              <OutcomeText outcome={r.outcome} positionState={r.positionState} />
+                            </Table.Td>
+                            <Table.Td>
+                              <Text size="sm" c={r.signal ? undefined : 'dimmed'}>
+                                {r.signal
+                                  ? decimalSign(r.realizedPnl) === 0 &&
+                                    decimalSign(r.worstCasePnl) === 0
+                                    ? 'Yes, 0 P&L'
+                                    : 'Yes'
+                                  : 'No'}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td ta="right">
+                              <SolValue value={r.realizedPnl} />
+                            </Table.Td>
+                            <Table.Td ta="right">
+                              <SolValue value={r.worstCasePnl} strong />
+                            </Table.Td>
+                            <Table.Td>
+                              <RunLink runId={r.runId} />
+                            </Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </ScrollArea>
+                </Stack>
               )}
             </Stack>
           </Section>
@@ -574,7 +583,7 @@ function Day({ detail, status }: { detail: AutomationDayDetail; status: Automati
       {items.length > 0 && (
         <Section
           title="Buys this day · oldest first"
-          hint="Steps: session · wallet · market · rates · export · qualify · register · sweep. Choose a buy to see its 10 sweep runs."
+          hint="Steps: session · wallet · market · rates · export · qualify · register · sweep. Choose a buy to see its sweep runs, one per variation active when it was replayed."
           actions={<RetryFailedBuys date={summary.day} items={items} zone={status.zone} />}
         >
           <ScrollArea type="auto">

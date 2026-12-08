@@ -439,23 +439,27 @@ export interface SweepRunQuery {
   size: number;
 }
 
-export type VariationState = 'ACTIVE' | 'ARCHIVED';
+export type VariationState = 'ACTIVE' | 'PASSIVE';
+
+/** One earlier span in which a variation was active; `activeFrom` null means since the plan began. */
+export interface AutomationVariationSpan {
+  activeFrom: IsoInstant | null;
+  activeTo: IsoInstant;
+}
 
 /**
- * One stored sweep entry. Its configuration never changes: an edit archives it and creates a new variation under the
- * next label, which `replacedByLabel` names. `differsFromAgreed` and `changedFromReplaced` are configuration property
- * names (`takeProfitBps`, `dipWindowMs`, …) in `config` order. `activeFrom` is null for a variation seeded when the
- * plan began.
+ * One stored sweep entry, named by its label alone (`V17`; legacy rows keep theirs, `V10` or `V03.3`). Its configuration
+ * never changes: an edit makes it passive and stores a new variation under the next label, which `replacedByLabel`
+ * names. Any variation but the baseline can be switched between active and passive. `differsFromAgreed` and
+ * `changedFromReplaced` are configuration property names (`takeProfitBps`, `dipWindowMs`, …) in `config` order.
+ * The current span is `activeFrom` .. `passiveSince` (open while active); `activeFrom` null means since the plan began.
  */
 export interface AutomationVariation {
   planId: string;
-  /** The key in every URL and API parameter. Never shown where a name is known. */
+  /** The only identifier: shown everywhere and the key in every URL and API parameter. */
   label: string;
-  /**
-   * What people see: the edit line's first label, a dot and the number of edits since it (`V03.1`, `V03.2`), or the
-   * label itself for a variation that replaces nothing. Derived on the server; absent from an older backend.
-   */
-  name?: string;
+  /** Creation order over every row of the plan; the next label is `V` + (highest `seq` + 1). */
+  seq: number;
   state: VariationState;
   config: Config;
   differsFromAgreed: string[];
@@ -463,11 +467,13 @@ export interface AutomationVariation {
   replacesLabel: string | null;
   replacedByLabel: string | null;
   activeFrom: IsoInstant | null;
-  archivedAt: IsoInstant | null;
+  passiveSince: IsoInstant | null;
+  /** The spans it was active before the current one, oldest first. */
+  earlierSpans: AutomationVariationSpan[];
   createdAt: IsoInstant;
 }
 
-/** The plan's variations, ordered by name: V00, V01, V01.1, V02, V03, V03.1, … */
+/** The plan's variations, in sequence order: V00, V01, …, V10, V07.2, V12. */
 export interface AutomationVariationList {
   planId: string;
   items: AutomationVariation[];
@@ -538,8 +544,10 @@ export const automationApi = {
     postJsonCreated<AutomationVariation>(`${BASE}/variations`, body).then(
       ({ body: variation, created }) => ({ variation, created }),
     ),
-  archiveVariation: (label: string) =>
-    postJson<AutomationVariation>(`${BASE}/variations/${enc(label)}/archive`),
+  activateVariation: (label: string) =>
+    postJson<AutomationVariation>(`${BASE}/variations/${enc(label)}/activate`),
+  deactivateVariation: (label: string) =>
+    postJson<AutomationVariation>(`${BASE}/variations/${enc(label)}/deactivate`),
   editVariation: (label: string, body: VariationEditRequest): Promise<VariationEditResult> =>
     postJsonCreated<AutomationVariation>(`${BASE}/variations/${enc(label)}/edit`, body).then(
       ({ body: variation, created }) => ({ variation, created }),
@@ -683,10 +691,10 @@ export function useAutomationSweepRuns(query: SweepRunQuery, enabled = true) {
   });
 }
 
-/** Variations change only on an edit, which refreshes them itself; a slow poll catches an edit made elsewhere. */
+/** Variations change only on an edit or a switch, which refresh them; a slow poll catches a change made elsewhere. */
 const VARIATION_POLL_MS = 5 * 60_000;
 
-/** The plan's variations; `state` null lists active and archived ones. */
+/** The plan's variations, in sequence order; `state` null lists active and passive ones. */
 export function useAutomationVariations(state: VariationState | null = null, enabled = true) {
   return useQuery({
     queryKey: automationKeys.variations(state),
@@ -710,10 +718,10 @@ export function variationEditKey(label: string, config: VariationConfigRequest):
 }
 
 /**
- * Edits a variation: archives it and creates its replacement. One request id per submitted configuration, kept until
+ * Edits a variation: makes it passive and stores its replacement under the next label. One request id per submitted configuration, kept until
  * the backend answers it, so retrying the same submit after a lost answer returns the variation it created instead of
  * a second one; changing any setting starts a new request. Every automation view is read again afterwards (also after
- * a refusal, which may mean the variation was archived meanwhile).
+ * a refusal, which may mean the variation was made passive meanwhile).
  */
 export function useEditVariation(label: string) {
   const client = useQueryClient();
@@ -759,7 +767,7 @@ export function variationCreateKey(config: VariationConfigRequest): string {
 }
 
 /**
- * Creates a variation under the next free base number (V16), replacing nothing. One request id per submitted
+ * Creates a variation under the next label (V16), replacing nothing. One request id per submitted
  * configuration, kept until the backend answers, as for an edit: a retried submit returns the variation it created.
  */
 export function useCreateVariation() {
@@ -778,17 +786,24 @@ export function useCreateVariation() {
   });
 }
 
+/** Which way a variation is switched: `activate` makes a passive one active again, `deactivate` makes it passive. */
+export type VariationSwitch = 'activate' | 'deactivate';
+
 /**
- * Archives a variation without a replacement: it stops being replayed, and its runs and days stay. Archiving an
- * archived one changes nothing, so it needs no request id. Every automation view is read again afterwards.
+ * Switches a variation between active and passive. Asking for the state it already has changes nothing, so it needs no
+ * request id. After any answer (a refusal too: the variation may have changed meanwhile) every automation view is read
+ * again, so the list, the variation's page, the scoreboard and the runs agree with the backend.
  */
-export function useArchiveVariation(label: string) {
+export function useSwitchVariation(label: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => automationApi.archiveVariation(label),
+    mutationFn: (to: VariationSwitch) =>
+      to === 'activate'
+        ? automationApi.activateVariation(label)
+        : automationApi.deactivateVariation(label),
     onSuccess: (variation) =>
       client.setQueryData(automationKeys.variation(variation.label), variation),
-    onSettled: () => void client.invalidateQueries({ queryKey: automationKeys.all }),
+    onSettled: () => client.invalidateQueries({ queryKey: automationKeys.all }),
   });
 }
 

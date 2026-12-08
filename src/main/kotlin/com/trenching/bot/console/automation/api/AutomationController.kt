@@ -145,8 +145,11 @@ class AutomationController(
         return ConsoleResponses.createdOrExisting(result.created, variationResponses.toResponse(result.variation))
     }
 
-    @PostMapping("/variations/{label}/archive")
-    fun archiveVariation(@PathVariable label: String): AutomationVariationResponse = variationResponses.toResponse(variations.archive(label).variation)
+    @PostMapping("/variations/{label}/activate")
+    fun activateVariation(@PathVariable label: String): AutomationVariationResponse = variationResponses.toResponse(variations.activate(label).variation)
+
+    @PostMapping("/variations/{label}/deactivate")
+    fun deactivateVariation(@PathVariable label: String): AutomationVariationResponse = variationResponses.toResponse(variations.deactivate(label).variation)
 
     @PostMapping("/backfills")
     @ResponseStatus(HttpStatus.CREATED)

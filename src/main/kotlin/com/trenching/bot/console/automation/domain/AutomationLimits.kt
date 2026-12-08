@@ -26,8 +26,11 @@ object AutomationLimits {
     /** Trading days one list of days or day verdicts covers. */
     const val MAX_DAYS_PER_LIST = 62
 
-    /** Variations read for a plan, active and archived; a plan grows by one per edit, by hand. */
+    /** Variations read for a plan, active and passive; a plan grows by one per edit or creation, by hand. */
     const val MAX_VARIATIONS_PER_PLAN = 500
+
+    /** Earlier spans read for a plan, with each activation of a passive variation storing one; a plan has far fewer, since each is made by hand. */
+    const val MAX_VARIATION_SPANS_PER_PLAN = 2000
 
     /** Configuration hashes read for one variation's sweep runs; a variation has one per engine rule set, so a handful in practice. */
     const val MAX_HASHES_PER_VARIATION = 100

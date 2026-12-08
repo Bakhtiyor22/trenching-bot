@@ -49,7 +49,6 @@ import {
 import { useReferencePointRule } from '../runs/useReferencePointRule';
 import {
   editFieldReasons,
-  nameOf,
   settingChanges,
   unplacedReasonsText,
   validateVariationForm,
@@ -57,7 +56,6 @@ import {
   variationCreateErrorText,
   variationEditErrorText,
 } from './automationModel';
-import { useVariationBook } from './useVariationBook';
 
 /** The settings in the form's order: entry and exit first, then the rules, sizes and timing. */
 const SETTING_FIELDS: SettingField[] = [
@@ -207,7 +205,7 @@ function SettingInput({
 /**
  * A variation's settings form, for an edit or for a new variation. Every setting is prefilled (from the edited
  * variation, or from the one a new variation copies) and the complete configuration is posted. Beside the form, before
- * saving: each change ("Take profit 55% → 80%"), the name it saves as, and what saving does. A refused save puts the
+ * saving: each change ("Take profit 55% → 80%"), the label it saves as, and what saving does. A refused save puts the
  * backend's field reasons on their inputs; any other refusal is said in words.
  */
 export function VariationEditForm({
@@ -219,13 +217,13 @@ export function VariationEditForm({
   sourcePicker,
   onCancel,
 }: {
-  /** `edit` archives `variation` and saves its next revision; `create` saves a new variation copying `variation`. */
+  /** `edit` makes `variation` passive and saves a new version; `create` saves a new variation copying `variation`. */
   mode?: 'edit' | 'create';
   variation: AutomationVariation;
   limits: ConfigLimits;
   /** The capture filter from `/status`: a variation's minimum signal size must be at least this. */
   captureMinSol: string;
-  /** The name it will be saved as (`V03.3`, or `V16` for a new one), for the text only; null when not known yet. */
+  /** The label it will be saved as (`V17`), a forecast for the text only; null when not known yet. */
   savesAs: string | null;
   /** For a new variation: the choice of whose settings to copy, shown above the settings. */
   sourcePicker?: ReactNode;
@@ -233,8 +231,7 @@ export function VariationEditForm({
 }) {
   const creating = mode === 'create';
   const { label } = variation;
-  const name = nameOf(variation);
-  const book = useVariationBook();
+  const name = label;
   const navigate = useNavigate();
   const edit = useEditVariation(label);
   const create = useCreateVariation();
@@ -248,12 +245,12 @@ export function VariationEditForm({
   useReferencePointRule(form);
   const changes = settingChanges(form.values, variation.config);
   const changed = new Set(changes.map((c) => c.field));
-  // An unchanged copy of an active variation would be refused as a duplicate; an archived one's settings may return.
+  // An unchanged copy of an active variation would be refused as a duplicate; a passive one's settings may return.
   const unchanged = changes.length === 0;
   const blocked = creating ? unchanged && variation.state === 'ACTIVE' : unchanged;
 
   function saved({ variation: stored, created: isNew }: VariationEditResult) {
-    const storedName = nameOf(stored);
+    const storedName = stored.label;
     notifications.show({
       color: isNew ? 'teal' : 'blue',
       title: isNew ? `${storedName} created` : `${storedName} already existed`,
@@ -292,8 +289,8 @@ export function VariationEditForm({
     error instanceof ApiError &&
     (error.status === 0 || error.status >= 500 || error.code === 'VARIATION_REQUEST_REUSED');
   const errorText = creating
-    ? variationCreateErrorText(error, book.name)
-    : variationEditErrorText(error, name, book.name);
+    ? variationCreateErrorText(error)
+    : variationEditErrorText(error, name);
 
   return (
     <form
@@ -348,7 +345,8 @@ export function VariationEditForm({
                     <Text span ff="monospace" fw={600} inherit>
                       {savesAs}
                     </Text>
-                    {creating ? ', unless another variation is created first.' : '.'}
+                    {creating ? '' : ` and makes ${name} passive`}, unless another variation is
+                    saved first.
                   </Text>
                 )}
                 {unchanged ? (
@@ -356,7 +354,7 @@ export function VariationEditForm({
                     {creating
                       ? variation.state === 'ACTIVE'
                         ? `No setting changed from ${name} yet. Change at least one: an active variation already has these settings.`
-                        : `No setting changed from ${name}, which is archived, so its settings can run again.`
+                        : `No setting changed from ${name}, which is passive, so its settings can run again.`
                       : 'No setting changed yet. Change at least one to save a new variation.'}
                   </Text>
                 ) : (
@@ -397,12 +395,12 @@ export function VariationEditForm({
                   ) : (
                     <List size="sm" spacing={4}>
                       <List.Item>
-                        {name} is archived: it is no longer replayed, and its existing runs stay
-                        where they are.
+                        {name} becomes passive: it is no longer replayed, its existing runs stay
+                        where they are, and it can be made active again later.
                       </List.Item>
                       <List.Item>
-                        {savesAs ? `${savesAs}, the next version of ${name},` : 'Its next version'}{' '}
-                        replaces it with these settings, from the next captured buy on.
+                        {savesAs ? `${savesAs}, made from ${name},` : 'A new version made from it'}{' '}
+                        runs with these settings from the next captured buy on.
                       </List.Item>
                       <List.Item>
                         Buys already replayed are not replayed again, so the new version starts with
@@ -417,7 +415,7 @@ export function VariationEditForm({
                       ? 'Save again'
                       : creating
                         ? `Create ${savesAs ?? 'variation'}`
-                        : `Archive ${name} and save`}
+                        : `Save as ${savesAs ?? 'new version'}`}
                   </Button>
                   <Button variant="default" onClick={onCancel} disabled={save.isPending}>
                     Cancel

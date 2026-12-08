@@ -10,6 +10,7 @@ import com.trenching.bot.console.automation.domain.Variation
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSweepRunEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSweepRunRepository
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationRepository
+import com.trenching.bot.console.automation.infrastructure.persistence.AutomationVariationSpanRepository
 import com.trenching.bot.console.automation.mapper.AutomationVariationMapper
 import com.trenching.bot.notification.NotificationPublisher
 import com.trenching.bot.portfolio.domain.PositionState
@@ -35,13 +36,14 @@ class AutomationBuyNotifierTest {
     private val variations = mock(AutomationVariationRepository::class.java) { call ->
         if (call.method.name == "findAllByPlanIdOrderBySeqAsc") Variation.seed(SweepPlans.DECU_SWEEP_1, EVENING).map { variationMapper.toEntity(it) } else null
     }
+    private val spans = mock(AutomationVariationSpanRepository::class.java)
     private val published = mutableListOf<String>()
     private var publishFailure: RuntimeException? = null
     private val publisher = NotificationPublisher { notification ->
         publishFailure?.let { throw it }
         published += notification.key
     }
-    private val notifier = AutomationBuyNotifier(sweepRuns, AutomationVariationViews(variations, variationMapper), publisher, AutomationFixtures.properties())
+    private val notifier = AutomationBuyNotifier(sweepRuns, AutomationVariationViews(variations, spans, variationMapper), publisher, AutomationFixtures.properties())
     private val logs = LogCapture()
 
     @AfterTest
@@ -53,6 +55,16 @@ class AutomationBuyNotifierTest {
 
         verifyNoInteractions(sweepRuns, variations)
         assertEquals(emptyList(), published)
+    }
+
+    @Test
+    fun `a result is published from the rows and the sequence numbers alone, without reading a span`() {
+        rows(sweepRow(label = "V00"))
+
+        notifier.publishResult(buy())
+
+        assertEquals(1, published.size)
+        verifyNoInteractions(spans)
     }
 
     @Test

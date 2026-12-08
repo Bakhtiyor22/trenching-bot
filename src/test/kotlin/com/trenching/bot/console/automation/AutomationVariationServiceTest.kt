@@ -10,7 +10,7 @@ import com.trenching.bot.console.automation.domain.InvalidVariationConfigExcepti
 import com.trenching.bot.console.automation.domain.SweepPlan
 import com.trenching.bot.console.automation.domain.SweepPlans
 import com.trenching.bot.console.automation.domain.Variation
-import com.trenching.bot.console.automation.domain.VariationArchivedException
+import com.trenching.bot.console.automation.domain.VariationPassiveException
 import com.trenching.bot.console.automation.domain.VariationBaselineException
 import com.trenching.bot.console.automation.domain.VariationDuplicateException
 import com.trenching.bot.console.automation.domain.VariationEditResult
@@ -61,7 +61,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         assertEquals(plan.entries.map { it.config }, stored.map { it.config }, "each configuration reads back exactly, numbers at scale 12")
         assertEquals((0..9).toList(), stored.map { it.seq })
         assertTrue(stored.all { it.state == VariationState.ACTIVE && it.planId == plan.id })
-        assertTrue(stored.all { it.activeFrom == null && it.archivedAt == null && it.replacesLabel == null && it.replacedByLabel == null })
+        assertTrue(stored.all { it.activeFrom == null && it.passiveSince == null && it.replacesLabel == null && it.replacedByLabel == null })
         assertEquals(clock.instant(), stored.first().createdAt)
         assertEquals(plan, service().activePlan())
     }
@@ -118,25 +118,25 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `the list is ordered by sequence, a view reads one label, and an edit moves a label from active to archived`() {
+    fun `the list is ordered by sequence, a view reads one label, and an edit moves a label from active to passive`() {
         val created = edits.edit("V04", local("2026-11-12", "15:00"), "req-1")
 
         val all = service().list()
-        val archived = service().listViews("ARCHIVED")
+        val passive = service().listViews("PASSIVE")
 
         assertEquals((0..10).map { "V" + it.toString().padStart(2, '0') }, all.map { it.label })
         assertEquals(all.map { it.label } - "V04", service().activePlan().entries.map { it.label })
-        assertEquals(listOf("V04"), archived.items.map { it.variation.label })
+        assertEquals(listOf("V04"), passive.items.map { it.variation.label })
         val old = service().findView("V04").variation
-        assertEquals(VariationState.ARCHIVED, old.state)
-        assertEquals(local("2026-11-12", "15:00"), old.archivedAt)
+        assertEquals(VariationState.PASSIVE, old.state)
+        assertEquals(local("2026-11-12", "15:00"), old.passiveSince)
         assertEquals("V10", old.replacedByLabel)
         assertEquals(created, service().findView("V10").variation)
         assertEquals("V04", service().findView("V10").variation.replacesLabel)
         assertEquals(local("2026-11-12", "15:00"), service().findView("V10").variation.activeFrom)
         assertEquals(plan.entries.map { it.label } - "V04" + "V10", service().activePlan().entries.map { it.label })
         assertEquals(created.config, service().activePlan().entries.last().config)
-        assertEquals(plan.entries.single { it.label == "V04" }.config, old.config, "the archived configuration is as it was")
+        assertEquals(plan.entries.single { it.label == "V04" }.config, old.config, "the passive configuration is as it was")
     }
 
     @Test
@@ -149,10 +149,10 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
     @Test
     fun `no active variation gives an empty plan`() {
-        edits.archiveAll(clock.instant())
+        edits.passiveAll(clock.instant())
 
         assertTrue(service().activePlan().entries.isEmpty())
-        assertEquals(10, service().listViews("ARCHIVED").items.size)
+        assertEquals(10, service().listViews("PASSIVE").items.size)
     }
 
     @Test
@@ -170,7 +170,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         val low = SimulationConfig.of(
             BigDecimal("0.1"), 2, 2000, 5500, 4000, BigDecimal("10000"), 4500, 1, BigDecimal("0.001"), minSignalSol = BigDecimal("1.0"),
         )
-        variationRows.saveAndFlush(variationMapper.toEntity(Variation(plan.id, "V10", 10, VariationState.ACTIVE, low, null, null, null, null, clock.instant())))
+        variationRows.saveAndFlush(variationMapper.toEntity(Variation(plan.id, "V10", 10, VariationState.ACTIVE, low, null, null, null, null, clock.instant(), emptyList())))
 
         val failure = assertFailsWith<IllegalArgumentException> { service().start() }
 
@@ -179,12 +179,12 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `an archived variation below the capture minimum does not fail startup`() {
+    fun `a passive variation below the capture minimum does not fail startup`() {
         val low = SimulationConfig.of(
             BigDecimal("0.1"), 2, 2000, 5500, 4000, BigDecimal("10000"), 4500, 1, BigDecimal("0.001"), minSignalSol = BigDecimal("1.0"),
         )
         variationRows.saveAndFlush(variationMapper.toEntity(
-            Variation(plan.id, "V10", 10, VariationState.ARCHIVED, low, null, clock.instant(), null, null, clock.instant()),
+            Variation(plan.id, "V10", 10, VariationState.PASSIVE, low, null, clock.instant(), null, null, clock.instant(), emptyList()),
         ))
 
         service().start()
@@ -193,14 +193,14 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `an edit that sets the slot-close reference creates the next revision with it and leaves the archived row as it was`() {
+    fun `an edit that sets the slot-close reference creates the next variation with it and leaves the passive row as it was`() {
         val result = service().edit("V04", edit("req-1", editBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))))
 
         val created = result.variation
         assertEquals(ReferencePoint.BUY_SLOT_CLOSE, created.variation.config.referencePoint)
         assertEquals(listOf("stopLossBps", "referencePoint"), created.changedFromReplaced)
         assertEquals(listOf("takeProfitBps", "stopLossBps", "referencePoint"), created.differsFromAgreed)
-        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.referencePoint)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.referencePoint)
         assertEquals(ReferencePoint.WALLET_BUY, variationRows.findOneByPlanIdAndLabel(plan.id, "V04")?.referencePoint)
     }
 
@@ -208,11 +208,11 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
     fun `an edit that sends no reference point sets the wallet buy, so an edit of a slot-close variation changes it back and says so`() {
         service().edit("V04", edit("req-1", editBody(extra = mapOf("referencePoint" to "\"BUY_SLOT_CLOSE\""))))
 
-        val back = service().edit("V04.1", edit("req-2", editBody("81", "50"))).variation
+        val back = service().edit("V10", edit("req-2", editBody("81", "50"))).variation
 
         assertEquals(ReferencePoint.WALLET_BUY, back.variation.config.referencePoint)
         assertEquals(listOf("takeProfitBps", "referencePoint"), back.changedFromReplaced)
-        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.referencePoint)
+        assertEquals(ReferencePoint.BUY_SLOT_CLOSE, variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.referencePoint)
     }
 
     @Test
@@ -227,7 +227,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `an edit of two settings archives the old row, creates the next revision of its line with both values and names what changed`() {
+    fun `an edit of two settings makes the old row passive, creates the next variation under the next number with both values and names what changed`() {
         sweepRuns.save(AutomationRows.sweepRun("r-v04", "item-1", "V04"))
         val runsBefore = sweepRuns.findAll().map { it.id to it.label }
 
@@ -235,52 +235,70 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
         val created = result.variation
         assertTrue(result.created)
-        assertEquals(listOf("V04.1", 8000, 5000, "V04", VariationState.ACTIVE), listOf(created.variation.label, created.variation.config.takeProfitBps,
+        assertEquals(listOf("V10", 8000, 5000, "V04", VariationState.ACTIVE), listOf(created.variation.label, created.variation.config.takeProfitBps,
             created.variation.config.stopLossBps, created.variation.replacesLabel, created.variation.state))
-        assertEquals(listOf("V04.1", 10), listOf(created.name.text, created.variation.seq), "the label is the name; the sequence number stays the creation order")
+        assertEquals(listOf("V10", 10), listOf(created.variation.label, created.variation.seq), "the label is V and the sequence number")
         assertEquals(clock.instant(), created.variation.activeFrom)
         assertEquals(listOf("stopLossBps"), created.changedFromReplaced, "V04 already takes profit at 80%")
         assertEquals(listOf("takeProfitBps", "stopLossBps"), created.differsFromAgreed)
         val old = service().findView("V04").variation
-        assertEquals(listOf(VariationState.ARCHIVED, clock.instant(), "V04.1"), listOf(old.state, old.archivedAt, old.replacedByLabel))
-        assertEquals(created.variation, service().findView("V04.1").variation)
+        assertEquals(listOf(VariationState.PASSIVE, clock.instant(), "V10"), listOf(old.state, old.passiveSince, old.replacedByLabel))
+        assertEquals(created.variation, service().findView("V10").variation)
         assertEquals(11, variationRows.count())
         assertEquals(runsBefore, sweepRuns.findAll().map { it.id to it.label }, "no sweep run is touched by an edit")
-        assertEquals("req-1", variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.requestId)
+        assertEquals("req-1", variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.requestId)
     }
 
     @Test
-    fun `an edit of a variation stored under a legacy label is stored under the next revision of its line`() {
-        edits.edit("V03", local("2026-11-12", "11:30"), "legacy-1")
-        edits.edit("V04", local("2026-11-12", "11:35"), "legacy-2")
-        edits.edit("V10", local("2026-11-12", "11:40"), "legacy-3")
+    fun `an edit of a variation stored under a legacy label takes the label of the next sequence number`() {
+        legacyEdits()
 
+        val first = service().create(edit("req-0", editBody(takeProfitPercent = "62"))).variation
         val created = service().edit("V12", edit("req-1", editBody(takeProfitPercent = "61"))).variation
 
-        assertEquals(listOf("V03.3", "V03.3", "V12", 13), listOf(created.variation.label, created.name.text, created.variation.replacesLabel, created.variation.seq))
-        assertEquals("V03.3", service().findView("V12").variation.replacedByLabel)
-        assertEquals("V03.2", service().findView("V12").name.text)
+        assertEquals("V16", first.variation.label)
+        assertEquals(listOf("V17", "V12", 17), listOf(created.variation.label, created.variation.replacesLabel, created.variation.seq))
+        assertEquals("V17", service().findView("V12").variation.replacedByLabel)
     }
 
     @Test
-    fun `the list is by name, with a legacy label placed and named by its line`() {
-        edits.edit("V03", local("2026-11-12", "11:30"), "legacy-1")
-        edits.edit("V04", local("2026-11-12", "11:35"), "legacy-2")
-        edits.edit("V10", local("2026-11-12", "11:40"), "legacy-3")
+    fun `a plan holding a dotted label and a label ahead of its sequence number reads every label as stored, and the next is V and the next sequence number`() {
+        legacyEdits()
+        val config = variationMapper.toConfig(checkNotNull(variationRows.findOneByPlanIdAndLabel(plan.id, "V05")))
+        listOf("V03.3" to 16, "V16" to 17).forEach { (label, seq) ->
+            variationRows.saveAndFlush(variationMapper.toEntity(Variation(plan.id, label, seq, VariationState.ACTIVE, config, local("2026-11-12", "11:45"), null, null, null, local("2026-11-12", "11:45"), emptyList()), "stored-$seq"))
+        }
+        val before = service().list().map { it.label }
+
+        val created = service().create(edit("req-1", editBody(takeProfitPercent = "61"))).variation
+
+        assertEquals(listOf("V18", 18), listOf(created.variation.label, created.variation.seq))
+        assertEquals(before + "V18", service().list().map { it.label })
+        assertEquals("V03.3", service().findView("V03.3").variation.label)
+    }
+
+    @Test
+    fun `with every variation but V00 passive the next label is the one all active would get`() {
+        legacyEdits()
+        service().list().filter { it.label != "V00" && it.state == VariationState.ACTIVE }.forEach { service().deactivate(it.label) }
+
+        assertEquals("V16", service().create(edit("req-1", editBody(takeProfitPercent = "61"))).variation.variation.label)
+    }
+
+    @Test
+    fun `the list is in sequence order, each label as stored, and a legacy edit is listed under its own label with the label it replaces`() {
+        legacyEdits()
 
         val listed = service().listViews(null).items
 
-        assertEquals(
-            listOf("V00", "V01", "V02", "V03", "V03.1", "V03.2", "V04", "V04.1", "V05", "V06", "V07", "V08", "V09"),
-            listed.map { it.name.text },
-        )
-        assertEquals(listOf("V00", "V01", "V02", "V03", "V10", "V12", "V04", "V11", "V05", "V06", "V07", "V08", "V09"), listed.map { it.variation.label })
-        assertEquals(listOf("V03.2"), service().listViews("ACTIVE").items.map { it.name.text }.filter { it.startsWith("V03.") })
-        assertEquals((0..12).map { VariationEditRules.labelOf(it) }, service().list().map { it.label }, "the sweep's list stays in sequence order")
+        assertEquals((0..15).map { VariationEditRules.labelOf(it) }, listed.map { it.variation.label })
+        assertEquals((0..15).toList(), listed.map { it.variation.seq })
+        assertEquals("V03", listed.first { it.variation.label == "V10" }.variation.replacesLabel)
+        assertEquals((0..15).map { VariationEditRules.labelOf(it) }, service().list().map { it.label }, "the sweep's list stays in sequence order")
     }
 
     @Test
-    fun `the same request id again returns the variation it created and writes nothing, even though the edited label is archived by now`() {
+    fun `the same request id again returns the variation it created and writes nothing, even though the edited label is passive by now`() {
         val first = service().edit("V04", edit("req-1", editBody()))
         val rowsBefore = rows()
         clock.now = clock.now.plusSeconds(60)
@@ -299,8 +317,8 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
         val refused = assertFailsWith<VariationRequestReusedException> { service().edit("V05", edit("req-1", editBody(takeProfitPercent = "61"))) }
 
-        assertEquals(listOf("req-1", "V04.1"), listOf(refused.requestId, refused.storedLabel))
-        assertTrue("req-1" in refused.message.orEmpty() && "V04.1" in refused.message.orEmpty(), refused.message)
+        assertEquals(listOf("req-1", "V10"), listOf(refused.requestId, refused.storedLabel))
+        assertTrue("req-1" in refused.message.orEmpty() && "V10" in refused.message.orEmpty(), refused.message)
         assertEquals(before, rows())
     }
 
@@ -311,7 +329,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
         val refused = assertFailsWith<VariationDuplicateException> { service().edit("V05", edit("req-2", editBody())) }
 
-        assertEquals("V04.1", refused.label)
+        assertEquals("V10", refused.label)
         assertEquals(before, rows())
     }
 
@@ -322,7 +340,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         val own = body(plan.entries.single { it.label == "V05" }.config)
 
         assertFailsWith<VariationBaselineException> { service().edit("V00", edit("r-baseline", editBody())) }
-        assertFailsWith<VariationArchivedException> { service().edit("V04", edit("r-archived", editBody(takeProfitPercent = "70"))) }
+        assertFailsWith<VariationPassiveException> { service().edit("V04", edit("r-passive", editBody(takeProfitPercent = "70"))) }
         assertFailsWith<VariationUnchangedException> { service().edit("V05", edit("r-unchanged", own)) }
         assertFailsWith<VariationNotFoundException> { service().edit("V99", edit("r-unknown", editBody())) }
         assertEquals(before, rows())
@@ -338,7 +356,7 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
         service().edit("V04", edit("x".repeat(64), editBody()))
 
-        assertEquals("x".repeat(64), variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.requestId)
+        assertEquals("x".repeat(64), variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.requestId)
     }
 
     @Test
@@ -373,10 +391,10 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
 
         assertEquals(1, outcomes.count { it.isSuccess })
         val failure = outcomes.single { it.isFailure }.exceptionOrNull()
-        assertTrue(failure is VariationArchivedException || failure is OptimisticLockingFailureException, "$failure")
+        assertTrue(failure is VariationPassiveException || failure is OptimisticLockingFailureException, "$failure")
         assertEquals(11, variationRows.count())
-        assertEquals(listOf("V04.1"), variationRows.findAll().filter { it.replacesLabel == "V04" }.map { it.label })
-        assertEquals(VariationState.ARCHIVED, service().findView("V04").variation.state)
+        assertEquals(listOf("V10"), variationRows.findAll().filter { it.replacesLabel == "V04" }.map { it.label })
+        assertEquals(VariationState.PASSIVE, service().findView("V04").variation.state)
     }
 
     @Test
@@ -414,11 +432,11 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         assertTrue(first.created)
         assertFalse(again.created)
         assertEquals(first.variation, again.variation)
-        assertEquals(first.variation, service().findView("V04.1"))
+        assertEquals(first.variation, service().findView("V10"))
         assertEquals(microseconds, first.variation.variation.activeFrom)
         assertEquals(microseconds, first.variation.variation.createdAt)
-        assertEquals(microseconds, variationRows.findOneByPlanIdAndLabel(plan.id, "V04.1")?.createdAt)
-        assertEquals(microseconds, service().findView("V04").variation.archivedAt)
+        assertEquals(microseconds, variationRows.findOneByPlanIdAndLabel(plan.id, "V10")?.createdAt)
+        assertEquals(microseconds, service().findView("V04").variation.passiveSince)
     }
 
     @Test
@@ -446,20 +464,20 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         val before = rows()
         val refused = assertFailsWith<VariationLimitReachedException> { service().edit("V03", edit("req-2", editBody(takeProfitPercent = "61"))) }
 
-        assertEquals(listOf("V04.1", AutomationLimits.MAX_VARIATIONS_PER_PLAN - 1), listOf(fits.variation.variation.label, fits.variation.variation.seq))
+        assertEquals(listOf(VariationEditRules.labelOf(AutomationLimits.MAX_VARIATIONS_PER_PLAN - 1), AutomationLimits.MAX_VARIATIONS_PER_PLAN - 1), listOf(fits.variation.variation.label, fits.variation.variation.seq))
         assertEquals(plan.id, refused.planId)
         assertEquals(before, rows())
     }
 
     @Test
-    fun `two edits of different labels at once both succeed as revisions of their own lines, so the plan's lock serialises the sequence`() {
+    fun `two edits of different labels at once both succeed under two different numbers, so the plan's lock serialises the sequence`() {
         val outcomes = concurrentlyBehindLock(
             { service().edit("V04", edit("req-a", editBody())) },
             { service().edit("V05", edit("req-b", editBody(takeProfitPercent = "61"))) },
         ).map { it.getOrThrow() }
 
         assertTrue(outcomes.all { it.created })
-        assertEquals(listOf("V04.1", "V05.1"), outcomes.map { it.variation.variation.label }.sorted())
+        assertEquals(listOf("V10", "V11"), outcomes.map { it.variation.variation.label }.sorted())
         assertEquals(12, variationRows.count())
         assertEquals(listOf("V04", "V05"), variationRows.findAll().mapNotNull { it.replacesLabel }.sorted())
         assertEquals(setOf(10, 11), variationRows.findAll().filter { it.replacesLabel != null }.map { it.seq }.toSet())
@@ -470,21 +488,25 @@ class AutomationVariationServiceTest : AutomationDatabaseTest() {
         service().edit("V04", edit("req-1", editBody()))
 
         val all = service().listViews(null)
-        val archived = service().listViews("ARCHIVED")
+        val passive = service().listViews("PASSIVE")
 
         assertEquals(plan.id, all.planId)
-        assertEquals(listOf("V00", "V01", "V02", "V03", "V04", "V04.1", "V05", "V06", "V07", "V08", "V09"), all.items.map { it.name.text })
-        assertEquals(all.items.map { it.name.text }, all.items.map { it.variation.label }, "an edit's label is its name")
+        assertEquals((0..10).map { VariationEditRules.labelOf(it) }, all.items.map { it.variation.label }, "in sequence order, the edit last")
         assertEquals(emptyList(), all.items.first().differsFromAgreed, "V00 is the agreed configuration")
         assertEquals(emptyList(), all.items.first().changedFromReplaced)
-        assertEquals(listOf("V04"), archived.items.map { it.variation.label })
-        assertEquals(listOf("stopLossBps"), service().findView("V04.1").changedFromReplaced)
-        assertEquals(listOf("V04.1"), service().listViews("ACTIVE").items.filter { it.variation.replacesLabel != null }.map { it.variation.label })
+        assertEquals(listOf("V04"), passive.items.map { it.variation.label })
+        assertEquals(listOf("stopLossBps"), service().findView("V10").changedFromReplaced)
+        assertEquals(listOf("V10"), service().listViews("ACTIVE").items.filter { it.variation.replacesLabel != null }.map { it.variation.label })
         assertFailsWith<InvalidAutomationRequestException> { service().listViews("active") }
         assertFailsWith<VariationNotFoundException> { service().findView("V99") }
     }
 
     private fun rows() = variationRows.findAll().sortedBy { it.seq }.map { Triple(it.label, it.state, it.version) }
+
+    /** The six edits the server holds: V10 replaces V03, V11 V04, V12 V10, V13 V09, V14 V01 and V15 V07. */
+    private fun legacyEdits() = listOf("V03", "V04", "V10", "V09", "V01", "V07").forEachIndexed { n, label ->
+        edits.edit(label, local("2026-11-12", "11:3$n"), "legacy-$n")
+    }
 
     private fun edit(requestId: String, config: String): AutomationVariationConfigRequest =
         json.readValue<AutomationVariationConfigRequest>("""{"requestId":"$requestId","config":$config}""")

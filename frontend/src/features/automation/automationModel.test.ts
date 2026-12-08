@@ -30,9 +30,9 @@ import {
   defaultScoredDay,
   clockText,
   editFieldReasons,
-  editName,
-  nameOf,
-  newVariationName,
+  latestVariationLabel,
+  nextVariationLabel,
+  labelOfSeq,
   propertiesText,
   settingChanges,
   settingsOfProperties,
@@ -41,7 +41,13 @@ import {
   variationConfigRequest,
   variationEditErrorText,
   variationName,
+  variationsMadeFrom,
+  variationSpans,
+  variationSummaryText,
+  variationSwitchErrorText,
+  variationTabCounts,
   variationText,
+  visibleVariations,
   isFilteredBackfill,
   isRealDate,
   parseBackfillPrefill,
@@ -300,49 +306,99 @@ describe('variations from the API', () => {
     expect(clockText(500)).toBe('0.5 s');
   });
 
-  it('finds the baseline, orders labels by name and names labels it does not know bare', () => {
+  it('finds the baseline, orders labels by sequence and shows labels it does not know bare', () => {
     const book = variationBook(variationList);
     expect(book.baseline).toBe('V00');
     expect(book.describe('V10')).toBe('dip window 90 s');
     expect(book.describe('V99')).toBeNull();
     expect(variationName(book, 'V04')).toBe('V04 · take profit 80%');
+    expect(variationName(book, 'V10')).toBe('V10 · dip window 90 s');
     expect(variationName(book, 'V99')).toBe('V99');
-    // The API's order is by name: V07, V07.1 (the legacy label V10), V07.2, V08.
+    // Sequence order: V07 (7), V08 (8), V10 (10), the dotted V07.2 (11); unknown labels last.
     expect(book.order(['V08', 'V99', 'V07.2', 'V10', 'V07'])).toEqual([
       'V07',
+      'V08',
       'V10',
       'V07.2',
-      'V08',
       'V99',
     ]);
+    expect(book.passive('V10')).toBe(true);
+    expect(book.passive('V07.2')).toBe(false);
+    expect(book.passive('V99')).toBe(false);
     const empty = variationBook(undefined);
     expect(empty.baseline).toBeNull();
-    expect(newVariationName(empty)).toBeNull();
+    expect(nextVariationLabel(empty.variations)).toBeNull();
   });
 
-  it('shows the name for a label, the label itself until the book has it, and the archived state', () => {
-    const book = variationBook(variationList);
-    expect(book.name('V10')).toBe('V07.1');
-    expect(book.name('V07.2')).toBe('V07.2');
-    expect(book.name('V04')).toBe('V04');
-    expect(book.name('V99')).toBe('V99');
-    expect(variationBook(undefined).name('V10')).toBe('V10');
-    expect(book.archived('V10')).toBe(true);
-    expect(book.archived('V07.2')).toBe(false);
-    expect(book.archived('V99')).toBe(false);
-    expect(variationName(book, 'V10')).toBe('V07.1 · dip window 90 s');
-    expect(nameOf({ label: 'V10' })).toBe('V10');
+  it('forecasts the next label from the highest sequence, whatever is active', () => {
+    expect(labelOfSeq(0)).toBe('V00');
+    expect(labelOfSeq(9)).toBe('V09');
+    expect(labelOfSeq(17)).toBe('V17');
+    expect(labelOfSeq(100)).toBe('V100');
+    // V00–V09, V10 and the dotted V07.2 (seq 11): the next is V12.
+    expect(nextVariationLabel(variationList.items)).toBe('V12');
+    const allPassive = variationList.items.map((v) =>
+      v.label === 'V00' ? v : { ...v, state: 'PASSIVE' as const },
+    );
+    expect(nextVariationLabel(allPassive)).toBe('V12');
+    // A legacy dotted row uses up a sequence number of its own.
+    expect(nextVariationLabel([{ seq: 15 }, { seq: 16 }, { seq: 3 }])).toBe('V17');
+    expect(latestVariationLabel(variationList.items)).toBe('V07.2');
+    expect(latestVariationLabel([])).toBeNull();
   });
 
-  it('names an edit as the next version in its line, and a new variation by the next base number', () => {
-    expect(editName({ label: 'V12', name: 'V03.2' })).toBe('V03.3');
-    expect(editName({ label: 'V04', name: 'V04' })).toBe('V04.1');
-    expect(editName({ label: 'V04' })).toBe('V04.1');
-    expect(editName({ label: 'odd', name: 'odd' })).toBeNull();
-    // V00–V09 plus the legacy V10 and the dotted V07.2: the next base is V11.
-    expect(newVariationName(variationBook(variationList))).toBe('V11');
-    const legacy = ['V00', 'V09', 'V10', 'V15', 'V03.3'].map((label) => ({ label }));
-    expect(newVariationName({ variations: legacy as never })).toBe('V16');
+  it('lists the versions made from a variation and its status history, oldest span first', () => {
+    expect(variationsMadeFrom(variationList.items, 'V07').map((v) => v.label)).toEqual(['V10']);
+    expect(variationsMadeFrom(variationList.items, 'V04')).toEqual([]);
+    const v05 = variationList.items.find((v) => v.label === 'V05')!;
+    expect(variationSpans(v05)).toEqual([
+      { activeFrom: null, activeTo: '2026-10-11T07:00:00.000Z', current: false },
+      { activeFrom: '2026-10-15T07:00:00.000Z', activeTo: null, current: true },
+    ]);
+    const v10 = variationList.items.find((v) => v.label === 'V10')!;
+    expect(variationSpans(v10)).toEqual([
+      { activeFrom: v10.activeFrom, activeTo: v10.passiveSince, current: true },
+    ]);
+  });
+
+  it('counts, filters, searches and orders the variations by number', () => {
+    const items = variationList.items;
+    const counts = variationTabCounts(items);
+    expect(counts).toEqual({ all: 12, active: 10, passive: 2 });
+    expect(variationSummaryText(counts)).toBe('10 active · 2 passive · 12 versions');
+    expect(variationSummaryText({ all: 1, active: 1, passive: 0 })).toBe(
+      '1 active · 0 passive · 1 version',
+    );
+    const labels = (tab: 'all' | 'active' | 'passive', search = '', sort = 'newest' as const) =>
+      visibleVariations(items, { tab, search, sort }).map((v) => v.label);
+    expect(labels('all').slice(0, 3)).toEqual(['V07.2', 'V10', 'V09']);
+    expect(
+      visibleVariations(items, { tab: 'all', search: '', sort: 'oldest' }).map((v) => v.label)[0],
+    ).toBe('V00');
+    expect(labels('passive')).toEqual(['V10', 'V07']);
+    // The label, case ignored, and the "changes from the agreed strategy" text.
+    expect(labels('all', ' v07 ')).toEqual(['V07.2', 'V07']);
+    expect(labels('all', 'dip window')).toEqual(['V07.2', 'V10', 'V07']);
+    expect(labels('active', 'dip window')).toEqual(['V07.2']);
+    expect(labels('all', 'nothing like this')).toEqual([]);
+  });
+
+  it('explains each switch refusal in plain words', () => {
+    const refusal = (code: string, fields: Record<string, string> = {}, to = 'activate' as const) =>
+      variationSwitchErrorText(new ApiError(409, code, 'x', fields), 'V07', to);
+    expect(refusal('VARIATION_DUPLICATE', { label: 'V13' })).toMatch(
+      /Active variation V13 already has exactly V07's settings/,
+    );
+    expect(
+      refusal('VARIATION_NOT_ACTIVATABLE', { minSignalSol: 'must be at least 0.5 SOL' }),
+    ).toMatch(/below the capture filter.*Minimum signal size: must be at least 0.5 SOL\./);
+    expect(refusal('VARIATION_HISTORY_LIMIT_REACHED')).toMatch(/status history is full/);
+    expect(refusal('VARIATION_BASELINE')).toMatch(/always stays active/);
+    expect(refusal('AUTOMATION_CONFLICT')).toMatch(/at the same moment/);
+    expect(refusal('AUTOMATION_VARIATION_NOT_FOUND')).toBe('The backend has no variation V07.');
+    expect(
+      variationSwitchErrorText(new ApiError(0, 'NETWORK_ERROR', 'down'), 'V07', 'deactivate'),
+    ).toMatch(/whether V07 was made passive/);
   });
 
   it('names the reference point in a few words, and a variation stored without one reads as at the buy', () => {
@@ -438,7 +494,7 @@ describe('variations from the API', () => {
   it('explains each edit refusal in plain words', () => {
     const refusal = (code: string, fields: Record<string, string> = {}) =>
       variationEditErrorText(new ApiError(409, code, 'x', fields), 'V04');
-    expect(refusal('VARIATION_ARCHIVED')).toMatch(/V04 has been archived/);
+    expect(refusal('VARIATION_PASSIVE')).toMatch(/V04 has been made passive/);
     expect(refusal('VARIATION_UNCHANGED')).toMatch(/exactly V04's own/);
     expect(refusal('VARIATION_DUPLICATE', { label: 'V02' })).toMatch(
       /Active variation V02 already/,

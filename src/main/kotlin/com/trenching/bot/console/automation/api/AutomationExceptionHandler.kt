@@ -12,11 +12,13 @@ import com.trenching.bot.console.automation.domain.BackfillOverlapsCoverageExcep
 import com.trenching.bot.console.automation.domain.CaptureDisabledException
 import com.trenching.bot.console.automation.domain.InvalidAutomationRequestException
 import com.trenching.bot.console.automation.domain.InvalidVariationConfigException
-import com.trenching.bot.console.automation.domain.VariationArchivedException
 import com.trenching.bot.console.automation.domain.VariationBaselineException
 import com.trenching.bot.console.automation.domain.VariationDuplicateException
+import com.trenching.bot.console.automation.domain.VariationHistoryLimitReachedException
 import com.trenching.bot.console.automation.domain.VariationLimitReachedException
+import com.trenching.bot.console.automation.domain.VariationNotActivatableException
 import com.trenching.bot.console.automation.domain.VariationNotFoundException
+import com.trenching.bot.console.automation.domain.VariationPassiveException
 import com.trenching.bot.console.automation.domain.VariationRequestReusedException
 import com.trenching.bot.console.automation.domain.VariationUnchangedException
 import com.trenching.bot.console.mapper.ConsoleErrorMapper
@@ -90,7 +92,7 @@ class AutomationExceptionHandler(private val mapper: ConsoleErrorMapper) {
 
     @ExceptionHandler
     @ResponseStatus(HttpStatus.CONFLICT)
-    fun variationArchived(e: VariationArchivedException): ConsoleErrorResponse = mapper.toResponse(VARIATION_ARCHIVED, e.message.orEmpty(), emptyMap())
+    fun variationPassive(e: VariationPassiveException): ConsoleErrorResponse = mapper.toResponse(VARIATION_PASSIVE, e.message.orEmpty(), emptyMap())
 
     @ExceptionHandler
     @ResponseStatus(HttpStatus.CONFLICT)
@@ -112,6 +114,16 @@ class AutomationExceptionHandler(private val mapper: ConsoleErrorMapper) {
 
     @ExceptionHandler
     @ResponseStatus(HttpStatus.CONFLICT)
+    fun variationNotActivatable(e: VariationNotActivatableException): ConsoleErrorResponse =
+        mapper.toResponse(VARIATION_NOT_ACTIVATABLE, e.message.orEmpty(), mapOf(MIN_SIGNAL_SOL to e.reason))
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.CONFLICT)
+    fun variationHistoryLimitReached(e: VariationHistoryLimitReachedException): ConsoleErrorResponse =
+        mapper.toResponse(VARIATION_HISTORY_LIMIT_REACHED, e.message.orEmpty(), emptyMap())
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.CONFLICT)
     fun variationRequestReused(e: VariationRequestReusedException): ConsoleErrorResponse =
         mapper.toResponse(VARIATION_REQUEST_REUSED, e.message.orEmpty(), mapOf(REQUEST_ID to "already used by the variation ${e.storedLabel}"))
 
@@ -123,13 +135,16 @@ class AutomationExceptionHandler(private val mapper: ConsoleErrorMapper) {
         const val SESSION_NOT_FOUND = "AUTOMATION_SESSION_NOT_FOUND"
         const val ITEM_NOT_FOUND = "AUTOMATION_ITEM_NOT_FOUND"
         const val VARIATION_NOT_FOUND = "AUTOMATION_VARIATION_NOT_FOUND"
-        const val VARIATION_ARCHIVED = "VARIATION_ARCHIVED"
+        const val VARIATION_PASSIVE = "VARIATION_PASSIVE"
+        const val VARIATION_NOT_ACTIVATABLE = "VARIATION_NOT_ACTIVATABLE"
+        const val VARIATION_HISTORY_LIMIT_REACHED = "VARIATION_HISTORY_LIMIT_REACHED"
         const val VARIATION_UNCHANGED = "VARIATION_UNCHANGED"
         const val VARIATION_DUPLICATE = "VARIATION_DUPLICATE"
         const val VARIATION_BASELINE = "VARIATION_BASELINE"
         const val VARIATION_LIMIT_REACHED = "VARIATION_LIMIT_REACHED"
         const val VARIATION_REQUEST_REUSED = "VARIATION_REQUEST_REUSED"
         const val LABEL = "label"
+        const val MIN_SIGNAL_SOL = "minSignalSol"
         const val REQUEST_ID = "requestId"
         const val INVALID_REQUEST = "INVALID_REQUEST"
         const val CONFLICT = "AUTOMATION_CONFLICT"

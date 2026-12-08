@@ -21,8 +21,8 @@ import org.springframework.data.domain.Persistable
 
 /**
  * One variation of a sweep plan (plan Data Model): a sweep entry kept as a row. [id] is the SHA-256 of `plan|label`. The
- * configuration columns are written once, at insert (plan Rule 1); only [state], [archivedAt] and [replacedByLabel] change, and
- * only from active to archived. Numbers are SOL or USD at scale 12.
+ * configuration columns are written once, at insert (plan Rule 1); only [state], [activeFrom], [passiveSince] and [replacedByLabel] change, as an edit or a switch between
+ * active and passive does; [passiveSince] is stored in the column `archived_at`, which keeps its name. Numbers are SOL or USD at scale 12.
  *
  * The id is assigned, so the row is [Persistable], as [AutomationSweepRunEntity] is: a new row is always inserted, and a second
  * row for the same label, sequence number or request id fails on its key.
@@ -46,8 +46,8 @@ class AutomationVariationEntity(
     @Column(name = "request_id", updatable = false, length = 64) val requestId: String?,
     @Column(name = "replaces_label", updatable = false, length = 16) val replacesLabel: String?,
     @Column(name = "replaced_by_label", length = 16) var replacedByLabel: String?,
-    @Column(name = "active_from", updatable = false) val activeFrom: Instant?,
-    @Column(name = "archived_at") var archivedAt: Instant?,
+    @Column(name = "active_from") var activeFrom: Instant?,
+    @Column(name = "archived_at") var passiveSince: Instant?,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
     @Column(name = "strategy_name", nullable = false, updatable = false, length = 64) val strategyName: String,
     @Column(name = "strategy_version", nullable = false, updatable = false, length = 32) val strategyVersion: String,

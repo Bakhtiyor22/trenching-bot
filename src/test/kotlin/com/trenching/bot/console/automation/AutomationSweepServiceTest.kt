@@ -15,6 +15,7 @@ import com.trenching.bot.console.automation.domain.AutomationSessionState
 import com.trenching.bot.console.automation.domain.AutomationStep
 import com.trenching.bot.console.automation.domain.EvaluationScoring
 import com.trenching.bot.console.automation.domain.SweepPlans
+import com.trenching.bot.console.automation.domain.VariationEditRules
 import com.trenching.bot.console.automation.domain.WindowItem
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationItemEntity
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSweepRunEntity
@@ -414,7 +415,7 @@ class AutomationSweepServiceTest : AutomationDatabaseTest() {
         service().sweep()
 
         assertEquals(plan.entries.map { it.label } - "V04" + replacement.label, rows(1).map { it.label })
-        assertTrue(rows(1).none { it.label == "V04" }, "no row is written for an archived label")
+        assertTrue(rows(1).none { it.label == "V04" }, "no row is written for a passive label")
         assertEquals(AutomationItemState.SIMULATED, items.findOneById("item-1")?.state)
     }
 
@@ -438,9 +439,43 @@ class AutomationSweepServiceTest : AutomationDatabaseTest() {
     }
 
     @Test
+    fun `a plan with twenty-five active variations gives each buy twenty-five rows, one per variation`() {
+        val datasetId = register("take-profit", takeProfit())
+        val admin = variations(properties(captureEnabled = true), clock)
+        (1..15).forEach { n -> admin.create(AutomationVariationRequests.request("req-$n", AutomationVariationRequests.config("${60 + n}", "50"))) }
+        captured(1, datasetId)
+        captured(2, datasetId, blockOffsetSeconds = 10)
+
+        service().sweep()
+
+        assertEquals(25, admin.activePlan().entries.size)
+        assertEquals((0..24).map { VariationEditRules.labelOf(it) }, rows(1).map { it.label })
+        assertEquals((0..24).map { VariationEditRules.labelOf(it) }, rows(2).map { it.label })
+    }
+
+    @Test
+    fun `a deactivated variation gets no row for the next buy, and one again for the first buy after it is activated`() {
+        val datasetId = register("take-profit", takeProfit())
+        val admin = variations(properties(captureEnabled = true), clock)
+        captured(1, datasetId)
+        admin.deactivate("V05")
+
+        service().sweep()
+        captured(2, datasetId, blockOffsetSeconds = 10)
+        service().sweep()
+        admin.activate("V05")
+        captured(3, datasetId, blockOffsetSeconds = 20)
+        service().sweep()
+
+        assertEquals(plan.entries.map { it.label } - "V05", rows(1).map { it.label })
+        assertEquals(plan.entries.map { it.label } - "V05", rows(2).map { it.label })
+        assertEquals(plan.entries.map { it.label }, rows(3).map { it.label }, "the buys swept while it was passive are not replayed for it")
+    }
+
+    @Test
     fun `a tick with no active variation sweeps nothing and changes no item`() {
         captured(1, register("take-profit", takeProfit()))
-        edits.archiveAll(clock.now)
+        edits.passiveAll(clock.now)
         val runs = RecordingRuns(simulationRuns)
 
         service(runs).sweep()

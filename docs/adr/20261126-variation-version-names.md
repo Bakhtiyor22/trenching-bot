@@ -2,6 +2,8 @@
 
 Accepted 2026-11-26 with the approved [variation versions plan](../plans/archive/20261126-variation-versions-archive-and-run-filter.md) (Key Decisions 1 to 3 and Domain Rules 1 to 5), every open question answered as recommended. It supersedes the naming in Decision 2 of [stored, editable sweep variations](20261122-stored-editable-variations.md) ("the next label, `V10`, `V11`, ..., never reused"); the rest of that decision stands.
 
+**Superseded in part (2026-12-08)** by [flat variation labels and a two-way state](20261208-flat-variation-labels-and-two-way-state.md): Decisions 1 to 4 and 6 (derived names, dotted labels, the next base number, order by name) no longer apply; every new variation is labelled `V` plus its sequence number, and `name` is gone. Decisions 5, 7 and 8 stand.
+
 ## Context
 
 An edit archives a variation and stores a replacement under the next sequence number, so editing `V03` gave `V10`, and editing `V10` gave `V12`. The console showed `V10` and `V12` as unrelated variations, and the lineage was only visible in `replacesLabel`. The user wants an edit of `V03` to read as a version of it: `V03.1`, then `V03.2`.

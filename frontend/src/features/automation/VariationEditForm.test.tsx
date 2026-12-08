@@ -47,7 +47,7 @@ describe('VariationEditForm', () => {
     expect(input(/^Stop loss/)).toHaveValue('40');
     expect(input(/^Minimum signal size/)).toHaveValue('1.9');
     expect(within(form).getByText(/No setting changed yet/)).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'Archive V04 and save' })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: 'Save as V12' })).toBeDisabled();
 
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '50');
@@ -55,11 +55,16 @@ describe('VariationEditForm', () => {
     expect(within(changes).getAllByRole('listitem')).toHaveLength(1);
     expect(within(changes).getByText('Stop loss')).toBeInTheDocument();
     expect(within(changes).getByText('40% → 50%')).toBeInTheDocument();
-    // What saving does: archive, a replacement from the next captured buy, existing runs untouched.
-    expect(within(form).getByText(/V04 is archived: it is no longer replayed/)).toBeInTheDocument();
-    // It says what the edit saves as: the next version in V04's line.
-    expect(within(form).getByText(/^Saves as/)).toHaveTextContent('Saves as V04.1.');
-    expect(within(form).getByText(/V04.1, the next version of V04,/)).toBeInTheDocument();
+    // What saving does: V04 passive, a new version from the next captured buy, existing runs untouched.
+    expect(
+      within(form).getByText(/V04 becomes passive: it is no longer replayed/),
+    ).toBeInTheDocument();
+    // It says what the edit saves as: the next number over every variation, active or passive.
+    expect(within(form).getByText(/^Saves as/)).toHaveTextContent(
+      'Saves as V12 and makes V04 passive, unless another variation is saved first.',
+    );
+    expect(within(form).getByText(/V12, made from V04,/)).toBeInTheDocument();
+    expect(within(form).getByText(/it can be made active again later/)).toBeInTheDocument();
     expect(within(form).getByText(/its existing runs stay where they are/)).toBeInTheDocument();
   });
 
@@ -69,10 +74,8 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '50');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/automation/variations/V04.1'),
-    );
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V12'));
     expect(bodies).toHaveLength(1);
     expect(bodies[0]!.config).toMatchObject({
       takeProfitPercent: '80',
@@ -88,11 +91,11 @@ describe('VariationEditForm', () => {
     });
     expect(Object.keys(bodies[0]!.config)).toHaveLength(17);
     await waitFor(() =>
-      expect(screen.getByRole('table', { name: 'Settings of V04.1' })).toBeInTheDocument(),
+      expect(screen.getByRole('table', { name: 'Settings of V12' })).toBeInTheDocument(),
     );
     const notice = screen
       .getAllByRole('status')
-      .find((element) => element.textContent?.includes('V04.1 created'));
+      .find((element) => element.textContent?.includes('V12 created'));
     expect(notice).toHaveTextContent(/runs only on buys captured from .* on, that is from now on/);
   });
 
@@ -116,7 +119,7 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '50');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     expect(await screen.findByText('must be between 0.01 and 99.99 percent')).toBeInTheDocument();
     expect(input(/^Stop loss/)).toHaveAttribute('aria-invalid', 'true');
     expect(input(/^Maximum hold/)).toHaveAttribute('aria-invalid', 'true');
@@ -156,15 +159,13 @@ describe('VariationEditForm', () => {
     expect(reference).toBeEnabled();
     await user.click(reference);
     await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/automation/variations/V04.1'),
-    );
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V12'));
     expect(bodies[0]!.config).toMatchObject({
       priceMeasure: 'POST_TRADE',
       referencePoint: 'BUY_SLOT_CLOSE',
     });
-    const settings = await screen.findByRole('table', { name: 'Settings of V04.1' });
+    const settings = await screen.findByRole('table', { name: 'Settings of V12' });
     const row = within(settings).getByRole('row', { name: /^Reference point/ });
     expect(row).toHaveTextContent("End of Decu's slot");
     expect(row).toHaveTextContent('differs from agreed');
@@ -189,7 +190,7 @@ describe('VariationEditForm', () => {
     const reference = within(form).getByRole('combobox', { name: /^Reference point/ });
     await user.click(reference);
     await user.click(await screen.findByRole('option', { name: "End of Decu's slot" }));
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     expect(
       await screen.findByText(
         `"End of Decu's slot" needs the price measure "Price after each trade (spec)"`,
@@ -216,17 +217,15 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '50');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     expect(await screen.findByRole('button', { name: 'Save again' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save again' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/automation/variations/V04.1'),
-    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V12'));
     expect(bodies).toHaveLength(2);
     expect(bodies[0]!.requestId).toMatch(/^ui-edit-/);
     expect(bodies[1]!.requestId).toBe(bodies[0]!.requestId);
 
-    // V04 is archived now; a new edit of another variation starts its own request.
+    // V04 is passive now; a new edit of another variation starts its own request.
     const next = editBodies();
     server.events.on('request:start', async ({ request }) => {
       if (request.method === 'POST' && request.url.includes('/variations/V05/edit'))
@@ -236,10 +235,8 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V05' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '30');
-    await user.click(screen.getByRole('button', { name: 'Archive V05 and save' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/automation/variations/V05.1'),
-    );
+    await user.click(screen.getByRole('button', { name: 'Save as V13' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V13'));
     expect(next.at(-1)!.requestId).not.toBe(bodies[0]!.requestId);
   });
 
@@ -248,7 +245,7 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Take profit/));
     await user.type(input(/^Take profit/), '55');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     // The agreed configuration: V04 edited back to it duplicates V00.
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Active variation V00 already has exactly these settings',
@@ -268,13 +265,13 @@ describe('VariationEditForm', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '45');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Another edit of V04 was saved at the same moment',
     );
   });
 
-  it('never offers the baseline or an archived variation for editing', async () => {
+  it('never offers the baseline or a passive variation for editing', async () => {
     const { router } = renderEdit('V00');
     expect(await screen.findByRole('table', { name: 'Settings of V00' })).toBeInTheDocument();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
@@ -285,8 +282,10 @@ describe('VariationEditForm', () => {
     await router.navigate('/automation/variations/V07?edit=1');
     expect(await screen.findByRole('table', { name: 'Settings of V07' })).toBeInTheDocument();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
-    // Its next version is the legacy label V10, shown by its name.
-    expect(screen.getByText(/edit its next version, V07.1, instead/)).toBeInTheDocument();
+    // The version made from it is the legacy label V10, shown as stored.
+    expect(
+      screen.getByText('Passive: make it active again to edit it, or edit V10, made from it.'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -304,7 +303,7 @@ describe('new variation', () => {
     });
   }
 
-  it('starts from the agreed settings, copies another variation on request, and saves as the next base number', async () => {
+  it('starts from the agreed settings, copies another variation on request, and saves as the next number', async () => {
     const { user, router } = renderNew();
     const form = await screen.findByRole('form', { name: 'New variation' });
     expect(within(form).getByRole('combobox', { name: /^Copy settings from/ })).toHaveValue(
@@ -312,10 +311,10 @@ describe('new variation', () => {
     );
     expect(input(/^Take profit/)).toHaveValue('55');
     expect(within(form).getByText(/^Saves as/)).toHaveTextContent(
-      'Saves as V11, unless another variation is created first.',
+      'Saves as V12, unless another variation is saved first.',
     );
     // An unchanged copy of an active variation would be a duplicate, so it cannot be created yet.
-    expect(within(form).getByRole('button', { name: 'Create V11' })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: 'Create V12' })).toBeDisabled();
     expect(
       within(form).getByText(/an active variation already has these settings/),
     ).toBeInTheDocument();
@@ -342,8 +341,8 @@ describe('new variation', () => {
     await screen.findByRole('form', { name: 'New variation' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '45');
-    await user.click(screen.getByRole('button', { name: 'Create V11' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V11'));
+    await user.click(screen.getByRole('button', { name: 'Create V12' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V12'));
     expect(bodies).toHaveLength(1);
     expect(bodies[0]!.requestId).toMatch(/^ui-create-/);
     expect(bodies[0]!.config).toMatchObject({ stopLossPercent: '45', takeProfitPercent: '55' });
@@ -351,20 +350,20 @@ describe('new variation', () => {
     expect(
       await screen.findByText(/It runs only on buys captured from now on/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: /V11 created/ })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: /V12 created/ })).toBeInTheDocument();
   });
 
-  it("allows an archived variation's settings back, and says plainly why a copy of an active one is refused", async () => {
+  it("allows a passive variation's settings back, and says plainly why a copy of an active one is refused", async () => {
     const { user } = renderNew('/automation/variations/new?from=V10');
     const form = await screen.findByRole('form', { name: 'New variation' });
     expect(
-      within(form).getByText(/which is archived, so its settings can run again/),
+      within(form).getByText(/which is passive, so its settings can run again/),
     ).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'Create V11' })).toBeEnabled();
+    expect(within(form).getByRole('button', { name: 'Create V12' })).toBeEnabled();
     // V07.2 is active and V10's dip window differs; set it back to V07.2's to get a duplicate.
     await user.clear(input(/^Dip window/));
     await user.type(input(/^Dip window/), '120');
-    await user.click(within(form).getByRole('button', { name: 'Create V11' }));
+    await user.click(within(form).getByRole('button', { name: 'Create V12' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Active variation V07.2 already has exactly these settings',
     );
@@ -383,7 +382,7 @@ describe('new variation', () => {
     await screen.findByRole('form', { name: 'New variation' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '45');
-    await user.click(screen.getByRole('button', { name: 'Create V11' }));
+    await user.click(screen.getByRole('button', { name: 'Create V12' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The variation was not created');
     expect(alert).toHaveTextContent('The plan has reached its limit of variations');
@@ -414,14 +413,12 @@ describe('a request id used by another change', () => {
     await screen.findByRole('form', { name: 'Edit variation V04' });
     await user.clear(input(/^Stop loss/));
     await user.type(input(/^Stop loss/), '50');
-    await user.click(screen.getByRole('button', { name: 'Archive V04 and save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as V12' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This request was already used for a different change, so nothing was saved.',
     );
     await user.click(screen.getByRole('button', { name: 'Save again' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/automation/variations/V04.1'),
-    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/automation/variations/V12'));
     expect(bodies).toHaveLength(2);
     expect(bodies[1]!.requestId).not.toBe(bodies[0]!.requestId);
   });

@@ -168,7 +168,7 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
     }
 
     @Test
-    fun `a buy's lines follow the names' order, with an archived variation in its place and another plan's rows left out`() {
+    fun `a buy's lines follow the sequence order, with a passive variation in its place and another plan's rows left out`() {
         capturedBuy(1)
         val replacement = AutomationVariationRows(variationRows, variationMapper).edit("V01", EVENING, "request-1").label
         sweepRow(1, replacement, "TAKE_PROFIT", "0.03", PositionState.CLOSED)
@@ -179,13 +179,13 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
         assertTrue(simulate(1))
 
         val published = notifications.recording.notifications.single()
-        assertEquals(listOf("V00", "V01", "V01.1"), published.lines.map { it.substringBefore(' ') })
+        assertEquals(listOf("V00", "V01", "V10"), published.lines.map { it.substringBefore(' ') })
         assertTrue(published.title.endsWith("at 2 Nov 20:00: 2 profit, 1 loss"), published.title)
     }
 
     @Test
     fun `a check that fails is logged and left for the next hour`() {
-        val failing = AutomationDayVerdictCheck(dayService(properties(captureEnabled = true), dayClock), views(), { error("outbox is down") }, properties(captureEnabled = true), dayClock)
+        val failing = AutomationDayVerdictCheck(dayService(properties(captureEnabled = true), dayClock), { error("outbox is down") }, properties(captureEnabled = true), dayClock)
         seed.week()
         coverage(from = AutomationDaySeed.local("2026-10-20", "12:00"))
 
@@ -196,9 +196,7 @@ class AutomationNotificationsDatabaseTest : AutomationDatabaseTest() {
         }
     }
 
-    private fun check() = AutomationDayVerdictCheck(dayService(properties(captureEnabled = true), dayClock), views(), notifications.publisher, properties(captureEnabled = true), dayClock)
-
-    private fun views() = AutomationVariationViews(variationRows, variationMapper)
+    private fun check() = AutomationDayVerdictCheck(dayService(properties(captureEnabled = true), dayClock), notifications.publisher, properties(captureEnabled = true), dayClock)
 
     private fun coverage(from: Instant) {
         watermarks.save(AutomationWatermarkEntity(WALLET, 1, "sig-1", 2, -1, dayClock.instant()).apply { this.coveredFrom = from })

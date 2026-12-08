@@ -61,34 +61,63 @@ the chart brief.
 
 ## Variations
 
-A variation is keyed by its `label` in every URL and API call, and shown by its
-`name` everywhere a person reads it: run chips, the sweep runs table and its
+A variation has one identifier, its `label`, used in every URL and API call and
+shown everywhere a person reads it: run chips, the sweep runs table and its
 filter, the scoreboard, status grid, trend, day pages, a buy's history and the
-variation pages. An edit saves the next version of its line (V03 → V03.1 →
-V03.2), stored under that name; the six edits made before names keep their
-labels V10–V15 and show as V03.1, V04.1 and so on. The one mapping from label to
-name and state is the variation book (`useVariationBook`); until it loads, a
-label shows as itself.
+variation pages. A create or an edit stores `V` and the next sequence number
+(`seq`): V16, V17, … Stored labels are never rewritten, so the legacy V10–V15 and
+any dotted label stored between 26 Nov and 8 Dec (`V03.3`) are shown as stored;
+which variation one was made from is read from `replacesLabel` ("Made from V03").
+The variation book (`useVariationBook`) holds the list in `seq` order with each
+variation's state, the baseline and its short text; until it loads, a label shows
+without its text.
 
-- **Variations page:** All, Active and Archived tabs with counts (`?show=`, All by
-  default); archived rows are dimmed with the Archived chip.
+A variation is **Active** (replayed on every captured buy) or **Passive** (not
+replayed; its runs and days stay). Any variation but the baseline V00 can be
+switched either way as often as needed; buys captured while it is passive are
+never replayed for it.
+
+- **Variations page:** All, Active and Passive tabs with counts (`?show=`, All by
+  default; an old `?show=archived` or `?archived=1` link opens Passive), a summary
+  line ("10 active · 2 passive · 12 versions"), order by number with newest first
+  by default (`?sort=oldest` for the other way), and a search over the label and
+  the "changes from the agreed strategy" text (`?q=`). The highest-numbered
+  version carries a **Latest** mark; passive rows are dimmed with the Passive
+  chip. Each row has the switch.
+- **The switch** (each row, and the header of a variation's page):
+  _Deactivate_ asks first and says what happens; _Activate_ acts at once and
+  confirms with a notice ("V07 is active again. It runs on buys captured from now
+  on."). While a request runs only that switch shows loading; a refusal stays
+  beside it in words with its code (`VARIATION_DUPLICATE` links the active
+  variation with the same settings; `VARIATION_NOT_ACTIVATABLE`,
+  `VARIATION_HISTORY_LIMIT_REACHED`, `AUTOMATION_CONFLICT`). V00 has no switch,
+  only "Always active" with the reason in a tooltip. After any answer every
+  automation query is read again.
+- **Variation page:** settings, Edit (active variations other than V00 only), and
+  History: Made from, Versions made from it (every row whose `replacesLabel` is
+  this one) and the status history, one line per span it was active
+  (`earlierSpans`, then the current one) plus "Passive since" when it is passive.
 - **New variation** (`/automation/variations/new`): the edit form, prefilled with
-  the agreed settings or a copy of any variation (`?from=<label>`), saved under
-  the next base number (V16 after V10–V15). An unchanged copy of an active
-  variation is refused as a duplicate, so the form asks for a change first.
-- **Archive** on an active variation's page (never V00): after a confirmation,
-  it stops being replayed; its runs, days and history stay, nothing replaces it,
-  and it cannot be made active again.
-- **Edit form:** says what it saves as ("Saves as V03.3").
+  the agreed settings or a copy of any variation (`?from=<label>`, passive ones
+  included). An unchanged copy of an active variation is refused as a duplicate,
+  so the form asks for a change first.
+- **Edit form:** says what it saves as, "Saves as V17 and makes V03 passive". The
+  label is a forecast (highest `seq` of every variation + 1); the backend numbers
+  what it stores.
 - **Runs page Variation filter** (`?variation=<label>`, cleared by Clear
   filters): runs with the configurations that variation ran with, so any run
-  with identical settings is listed too. Archived variations are marked
-  "(archived)". It is hidden when the automation console is off.
+  with identical settings is listed too. Passive variations are marked
+  "(passive)", as in "V12 (passive)". It is hidden when the automation console is
+  off.
 
-The dev-only `?mockState=variation-conflict` and `?mockState=variation-limit`
-previews make every edit and create answer 409 `AUTOMATION_CONFLICT` and
-`VARIATION_LIMIT_REACHED`. The mock plan holds V07's line as V07, V10 (named
-V07.1) and the dotted V07.2.
+Dev-only mock previews: `?mockState=variation-conflict` answers every edit,
+create and activation with 409 `AUTOMATION_CONFLICT`; `variation-limit` refuses
+every edit and create with `VARIATION_LIMIT_REACHED`; `variation-not-activatable`
+and `variation-history-limit` refuse every activation with
+`VARIATION_NOT_ACTIVATABLE` and `VARIATION_HISTORY_LIMIT_REACHED`. An activation
+of settings another active variation has is refused as `VARIATION_DUPLICATE` in
+every state. The mock plan holds V00–V09, V10 (made from V07, passive) and the
+dotted V07.2 (seq 11, made from V10); V05 was passive from 11 to 15 Oct.
 
 ## Local development and verification
 

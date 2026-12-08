@@ -90,7 +90,7 @@ class RunVariationFilterEndToEndTest : AutomationDatabaseTest() {
 
     private fun search(variation: String): RunSearchPage = RunSearchConsoleService(
         runs,
-        RunVariationLabels(AutomationRunVariationLookup(sweepRuns, variationRows, AutomationVariationViews(variationRows, variationMapper), AutomationFixtures.properties())),
+        RunVariationLabels(AutomationRunVariationLookup(sweepRuns, variationRows, variationViews, AutomationFixtures.properties())),
         outcomes,
         Clock.fixed(createdAt.plusSeconds(60), ZoneOffset.UTC),
     ).search(RunSearchParams(0, 20, null, emptyList(), null, null, null, null, null, null, null, variation))

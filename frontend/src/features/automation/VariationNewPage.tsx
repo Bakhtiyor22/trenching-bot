@@ -4,7 +4,7 @@ import { type AutomationStatus } from '../../api/automation';
 import { useConfigDefaults } from '../../api/queries';
 import { ErrorState, LoadingState } from '../../components/StateViews';
 import { paths } from '../../paths';
-import { nameOf, newVariationName } from './automationModel';
+import { nextVariationLabel } from './automationModel';
 import { AutomationFrame } from './AutomationShared';
 import { useVariationBook } from './useVariationBook';
 import { VariationEditForm } from './VariationEditForm';
@@ -13,8 +13,8 @@ import { VariationEditForm } from './VariationEditForm';
 const FROM_PARAM = 'from';
 
 /**
- * A new variation under the next base number: the edit form, prefilled with the agreed settings or a copy of any
- * variation's, archived ones included. It replaces nothing; on success the new variation's page opens.
+ * A new variation under the next label: the edit form, prefilled with the agreed settings or a copy of any
+ * variation's, passive ones included. It replaces nothing; on success the new variation's page opens.
  */
 function NewVariation({ status }: { status: AutomationStatus }) {
   const [params, setParams] = useSearchParams();
@@ -47,10 +47,10 @@ function NewVariation({ status }: { status: AutomationStatus }) {
   const picker = (
     <Select
       label="Copy settings from"
-      description="The agreed settings (the baseline) by default; any variation's settings, archived ones included."
+      description="The agreed settings (the baseline) by default; any variation's settings, passive ones included."
       data={book.variations.map((v) => ({
         value: v.label,
-        label: `${nameOf(v)}${v.label === book.baseline ? ' (agreed)' : ''}${v.state === 'ARCHIVED' ? ' (archived)' : ''}`,
+        label: `${v.label}${v.label === book.baseline ? ' (agreed)' : ''}${v.state === 'PASSIVE' ? ' (passive)' : ''}`,
       }))}
       value={source.label}
       onChange={(value) =>
@@ -77,7 +77,7 @@ function NewVariation({ status }: { status: AutomationStatus }) {
       variation={source}
       limits={defaults.data.limits}
       captureMinSol={status.captureMinSignalSol}
-      savesAs={newVariationName(book)}
+      savesAs={nextVariationLabel(book.variations)}
       sourcePicker={picker}
       onCancel={() => void navigate(paths.automationVariations)}
     />
@@ -93,7 +93,7 @@ export function VariationNewPage() {
         { label: 'Variations', to: paths.automationVariations },
         { label: 'New' },
       ]}
-      description="A variation of its own, under the next base number, replayed on every buy captured from now on."
+      description="A variation of its own, under the next number, replayed on every buy captured from now on."
       actions={null}
     >
       {(status) => <NewVariation status={status} />}

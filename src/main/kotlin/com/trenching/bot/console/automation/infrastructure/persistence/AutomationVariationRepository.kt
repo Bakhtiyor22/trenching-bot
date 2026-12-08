@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
@@ -27,4 +28,9 @@ interface AutomationVariationRepository : JpaRepository<AutomationVariationEntit
     /** The highest `seq` of the plan, null when it has no variation. */
     @Query("select max(v.seq) from AutomationVariationEntity v where v.planId = :planId")
     fun findMaxSeq(@Param("planId") planId: String): Int?
+
+    /** Stores the state a build before the two-way switch called `ARCHIVED` as `PASSIVE`; returns the rows changed. The caller owns the transaction. */
+    @Modifying
+    @Query(value = "update automation_variations set state = 'PASSIVE' where state = 'ARCHIVED'", nativeQuery = true)
+    fun markArchivedPassive(): Int
 }

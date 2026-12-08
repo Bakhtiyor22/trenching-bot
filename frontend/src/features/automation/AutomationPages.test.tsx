@@ -854,67 +854,202 @@ describe('old links', () => {
 });
 
 describe('variations', () => {
-  it('lists every variation by name with All, Active and Archived tabs, archived ones dimmed', async () => {
-    const { user, router } = renderPage(<VariationsPage />, {
-      path: '/automation/variations',
-      url: '/automation/variations',
-    });
+  const renderVariations = (url = '/automation/variations') =>
+    renderPage(<VariationsPage />, { path: '/automation/variations', url });
+  const heads = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole('rowheader')
+      .map((h) => within(h).getAllByRole('link')[0]!.textContent);
+  const rowOf = (table: HTMLElement, label: string) =>
+    within(table)
+      .getAllByRole('rowheader')
+      .find((h) => within(h).getAllByRole('link')[0]!.textContent === label)!
+      .closest('tr')!;
+
+  it('lists every variation by number, newest first, with tabs, counts, a summary and the Latest mark', async () => {
+    const { user, router } = renderVariations();
     const table = await screen.findByRole('table', { name: 'Variations' });
     const tabs = screen.getByRole('radiogroup', { name: 'Show variations' });
     expect(within(tabs).getByRole('radio', { name: 'All 12' })).toBeChecked();
     expect(within(tabs).getByRole('radio', { name: 'Active 10' })).toBeInTheDocument();
-    expect(within(tabs).getByRole('radio', { name: 'Archived 2' })).toBeInTheDocument();
-    const heads = () =>
-      within(table)
-        .getAllByRole('rowheader')
-        .map((h) => within(h).getAllByRole('link')[0]!.textContent);
-    // By name: the legacy label V10 reads V07.1, between V07 and the dotted V07.2.
-    expect(heads().slice(7, 10)).toEqual(['V07', 'V07.1', 'V07.2']);
-    const row = (name: string) =>
-      within(table)
-        .getAllByRole('rowheader')
-        .find((h) => within(h).getAllByRole('link')[0]!.textContent === name)!
-        .closest('tr')!;
-    expect(within(row('V00')).getByText('baseline')).toBeInTheDocument();
-    expect(row('V07.1')).toHaveAttribute('data-archived', 'true');
-    expect(row('V07.1')).toHaveStyle({ opacity: '0.7' });
-    expect(within(row('V07.1')).getByText('Archived')).toBeInTheDocument();
-    expect(within(row('V07.1')).getByRole('link', { name: 'V07.1' })).toHaveAttribute(
+    expect(within(tabs).getByRole('radio', { name: 'Passive 2' })).toBeInTheDocument();
+    expect(screen.getByText('10 active · 2 passive · 12 versions')).toBeInTheDocument();
+    // Newest first: the dotted V07.2 (seq 11), then the legacy V10, shown as stored.
+    expect(heads(table).slice(0, 3)).toEqual(['V07.2', 'V10', 'V09']);
+    expect(within(rowOf(table, 'V07.2')).getByText('Latest')).toBeInTheDocument();
+    expect(within(table).getAllByText('Latest')).toHaveLength(1);
+    expect(within(rowOf(table, 'V00')).getByText('baseline')).toBeInTheDocument();
+    const v10 = rowOf(table, 'V10');
+    expect(v10).toHaveAttribute('data-passive', 'true');
+    expect(within(v10).getByText('Passive')).toBeInTheDocument();
+    expect(within(v10).getByRole('link', { name: 'V10' })).toHaveAttribute(
       'href',
       '/automation/variations/V10',
     );
-    expect(within(row('V07')).getByText('29 Oct, 15:00')).toBeInTheDocument();
-    expect(within(row('V07')).getByText(/replaced by/)).toHaveTextContent('replaced by V07.1');
-    expect(row('V07.2')).not.toHaveAttribute('data-archived');
+    expect(within(v10).getByRole('link', { name: 'V07' })).toBeInTheDocument();
+    expect(within(rowOf(table, 'V07')).getByText('29 Oct, 15:00')).toBeInTheDocument();
+    expect(rowOf(table, 'V07.2')).not.toHaveAttribute('data-passive');
 
-    await user.click(within(tabs).getByRole('radio', { name: 'Archived 2' }));
-    expect(router.state.location.search).toBe('?show=archived');
-    await waitFor(() => expect(heads()).toEqual(['V07', 'V07.1']));
+    await user.click(within(tabs).getByRole('radio', { name: 'Passive 2' }));
+    expect(router.state.location.search).toBe('?show=passive');
+    await waitFor(() => expect(heads(table)).toEqual(['V10', 'V07']));
     await user.click(within(tabs).getByRole('radio', { name: 'Active 10' }));
-    await waitFor(() => expect(heads()).not.toContain('V07'));
-    expect(heads()).toHaveLength(10);
+    await waitFor(() => expect(heads(table)).not.toContain('V07'));
+    expect(heads(table)).toHaveLength(10);
   });
 
-  it('opens Archived from an old "show archived" link', async () => {
-    renderPage(<VariationsPage />, {
-      path: '/automation/variations',
-      url: '/automation/variations?archived=1',
-    });
-    expect(await screen.findByRole('radio', { name: /^Archived/ })).toBeChecked();
+  it('opens Passive from an old "show archived" link', async () => {
+    renderVariations('/automation/variations?show=archived');
+    expect(await screen.findByRole('radio', { name: /^Passive/ })).toBeChecked();
   });
 
-  it('shows a variation by its name, with its settings, lineage and runs, under a dotted label', async () => {
+  it('opens Passive from an older "archived=1" link', async () => {
+    renderVariations('/automation/variations?archived=1');
+    expect(await screen.findByRole('radio', { name: /^Passive/ })).toBeChecked();
+  });
+
+  it('keeps the order and the search in the URL, and says when a search matches nothing', async () => {
+    const { user, router } = renderVariations('/automation/variations?sort=oldest&q=dip%20window');
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    expect(screen.getByRole('radio', { name: 'Oldest first' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Search variations' })).toHaveValue('dip window');
+    expect(heads(table)).toEqual(['V07', 'V10', 'V07.2']);
+    await user.click(screen.getByRole('radio', { name: 'Newest first' }));
+    await waitFor(() => expect(heads(table)).toEqual(['V07.2', 'V10', 'V07']));
+    expect(router.state.location.search).toBe('?q=dip+window');
+    const search = screen.getByRole('textbox', { name: 'Search variations' });
+    await user.clear(search);
+    await user.type(search, 'v04');
+    await waitFor(() => expect(router.state.location.search).toBe('?q=v04'));
+    expect(heads(screen.getByRole('table', { name: 'Variations' }))).toEqual(['V04']);
+    await user.type(search, 'x');
+    expect(await screen.findByText('No variation matches “v04x”')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(heads(await screen.findByRole('table', { name: 'Variations' }))).toHaveLength(12);
+  });
+
+  it('activates a passive row at once, with a notice, loading only that row, and the counts follow', async () => {
+    const posts = postBodies('/variations/V10/activate');
+    const { user } = renderVariations();
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    await user.click(within(rowOf(table, 'V10')).getByRole('button', { name: 'Activate V10' }));
+    expect(
+      await screen.findByText('V10 is active again. It runs on buys captured from now on.'),
+    ).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+    await waitFor(() =>
+      expect(within(rowOf(table, 'V10')).getByText('Active')).toBeInTheDocument(),
+    );
+    expect(
+      within(rowOf(table, 'V10')).getByRole('button', { name: 'Deactivate V10' }),
+    ).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'Active 11' })).toBeInTheDocument();
+    expect(screen.getByText('11 active · 1 passive · 12 versions')).toBeInTheDocument();
+  });
+
+  it('shows only the loading row as busy while a switch runs', async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post('/api/automation/variations/V10/activate', async () => {
+        await held;
+        return HttpResponse.json(
+          { code: 'AUTOMATION_CONFLICT', message: 'x', fields: {} },
+          { status: 409 },
+        );
+      }),
+    );
+    const { user } = renderVariations();
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    await user.click(within(rowOf(table, 'V10')).getByRole('button', { name: 'Activate V10' }));
+    await waitFor(() =>
+      expect(
+        within(rowOf(table, 'V10')).getByRole('button', { name: 'Activate V10' }),
+      ).toHaveAttribute('data-loading', 'true'),
+    );
+    expect(
+      within(rowOf(table, 'V07')).getByRole('button', { name: 'Activate V07' }),
+    ).not.toHaveAttribute('data-loading');
+    expect(heads(table)).toHaveLength(12);
+    release();
+    const alert = await within(rowOf(table, 'V10')).findByRole('alert');
+    expect(alert).toHaveTextContent(/changed at the same moment/);
+    expect(alert).toHaveTextContent('Technical code: AUTOMATION_CONFLICT');
+  });
+
+  it('shows a duplicate refusal beside the switch, in words, linking the variation with the same settings', async () => {
+    server.use(
+      http.post('/api/automation/variations/V10/activate', () =>
+        HttpResponse.json(
+          { code: 'VARIATION_DUPLICATE', message: 'x', fields: { label: 'V04' } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { user } = renderVariations();
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    await user.click(within(rowOf(table, 'V10')).getByRole('button', { name: 'Activate V10' }));
+    const alert = await within(rowOf(table, 'V10')).findByRole('alert');
+    expect(alert).toHaveTextContent(/Active variation V04 already has exactly V10's settings/);
+    expect(within(alert).getByRole('link', { name: 'V04' })).toHaveAttribute(
+      'href',
+      '/automation/variations/V04',
+    );
+    expect(alert).toHaveTextContent('Technical code: VARIATION_DUPLICATE');
+    expect(within(rowOf(table, 'V10')).getByText('Passive')).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Dismiss' }));
+    expect(within(rowOf(table, 'V10')).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks before deactivating, says what happens, and sends nothing on Cancel', async () => {
+    const posts = postBodies('/variations/V04/deactivate');
+    const { user } = renderVariations();
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    const button = () =>
+      within(rowOf(table, 'V04')).getByRole('button', { name: /activate V04$/i });
+    await user.click(button());
+    let dialog = await screen.findByRole('dialog', { name: 'Make V04 passive?' });
+    expect(dialog).toHaveTextContent(/stops being replayed on new buys/);
+    expect(dialog).toHaveTextContent(/runs and trading days stay/);
+    expect(dialog).toHaveTextContent(/can be made active again/);
+    expect(dialog).toHaveTextContent(/captured while it is passive are\s+never replayed for it/);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(posts).toHaveLength(0);
+    await user.click(button());
+    dialog = await screen.findByRole('dialog', { name: 'Make V04 passive?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Make V04 passive' }));
+    await waitFor(() =>
+      expect(within(rowOf(table, 'V04')).getByText('Passive')).toBeInTheDocument(),
+    );
+    expect(posts).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: 'Passive 3' })).toBeInTheDocument();
+  });
+
+  it('gives the baseline no switch, only the reason', async () => {
+    const { user } = renderVariations();
+    const table = await screen.findByRole('table', { name: 'Variations' });
+    const v00 = rowOf(table, 'V00');
+    expect(within(v00).queryByRole('button')).not.toBeInTheDocument();
+    await user.hover(within(v00).getByText('Always active'));
+    expect(await screen.findByText(/it always stays active/)).toBeInTheDocument();
+  });
+
+  it('shows a variation by its label, with its settings, history and runs, under a dotted label', async () => {
     renderPage(<VariationDetailPage />, {
       path: '/automation/variations/:label',
       url: '/automation/variations/V07.2',
     });
     const settings = await screen.findByRole('table', { name: 'Settings of V07.2' });
     expect(within(settings).getByText('120 s')).toBeInTheDocument();
-    expect(within(settings).getByText('changed from V07.1')).toBeInTheDocument();
-    expect(screen.getByText(/V07.2 replaces V07.1/)).toBeInTheDocument();
+    expect(within(settings).getByText('changed from V10')).toBeInTheDocument();
+    expect(screen.getByText(/V07.2 made from V10/)).toBeInTheDocument();
     expect(screen.getByText(/It runs only on buys captured from/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
+    expect(within(header()).getByRole('button', { name: 'Deactivate V07.2' })).toBeEnabled();
+    const history = screen.getByRole('list', { name: 'Status history of V07.2' });
+    expect(within(history).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(history).getByText('now')).toBeInTheDocument();
     const runs = await screen.findByRole('table', { name: 'Sweep runs' });
     expect(within(runs).queryByRole('columnheader', { name: 'Variation' })).not.toBeInTheDocument();
     const days = within(runs)
@@ -926,50 +1061,66 @@ describe('variations', () => {
     );
   });
 
-  it('names a legacy-labelled variation by its name in the heading and its lineage', async () => {
+  it('shows a legacy label as stored, where it was made from and the versions made from it', async () => {
     renderPage(<VariationDetailPage />, {
       path: '/automation/variations/:label',
       url: '/automation/variations/V10',
     });
-    expect(await screen.findByRole('table', { name: 'Settings of V07.1' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Variation V07.1' })).toBeInTheDocument();
-    expect(screen.getByText('V07.1 is archived')).toBeInTheDocument();
-    for (const link of screen.getAllByRole('link', { name: 'V07.2' }))
-      expect(link).toHaveAttribute('href', '/automation/variations/V07.2');
-    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Settings of V10' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Variation V10' })).toBeInTheDocument();
+    expect(screen.getByText('V10 is passive')).toBeInTheDocument();
+    const history = screen.getByText('Versions made from it').closest('table')!;
+    expect(within(history).getByRole('link', { name: 'V07' })).toBeInTheDocument();
+    expect(within(history).getByRole('link', { name: 'V07.2' })).toHaveAttribute(
+      'href',
+      '/automation/variations/V07.2',
+    );
+    expect(screen.getByText(/Passive: make it active again to edit it/)).toBeInTheDocument();
+    expect(within(header()).getByRole('button', { name: 'Activate V10' })).toBeEnabled();
+    const spans = screen.getByRole('list', { name: 'Status history of V10' });
+    expect(within(spans).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(spans).getByText('Passive since')).toBeInTheDocument();
   });
 
-  it('archives a variation after a confirmation that says its runs stay', async () => {
-    const posts = postBodies('/variations/V05/archive');
-    const { user } = renderPage(<VariationDetailPage />, {
+  it('lists each earlier span of a variation made active again', async () => {
+    renderPage(<VariationDetailPage />, {
       path: '/automation/variations/:label',
       url: '/automation/variations/V05',
     });
-    await user.click(await screen.findByRole('button', { name: 'Archive' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Archive V05?' });
-    expect(within(dialog).getByText(/stops being replayed on new buys/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/runs, trading days and history stay/)).toBeInTheDocument();
-    expect(posts).toHaveLength(0);
-    await user.click(within(dialog).getByRole('button', { name: 'Archive V05' }));
-    expect(await screen.findByText('V05 is archived')).toBeInTheDocument();
-    expect(screen.getByText(/archived on its own: nothing replaces it/)).toBeInTheDocument();
-    expect(posts).toHaveLength(1);
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Archive V05?' })).not.toBeInTheDocument(),
-    );
-    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    const spans = await screen.findByRole('list', { name: 'Status history of V05' });
+    const items = within(spans).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent(/Active from the plan's start to 11 Oct, 12:00/);
+    expect(items[1]).toHaveTextContent(/Active from 15 Oct, 12:00 to now/);
   });
 
-  it('never offers Archive for the baseline', async () => {
+  it('activates from the page header and the page follows', async () => {
+    const { user } = renderPage(<VariationDetailPage />, {
+      path: '/automation/variations/:label',
+      url: '/automation/variations/V07',
+    });
+    await user.click(await within(header()).findByRole('button', { name: 'Activate V07' }));
+    expect(
+      await screen.findByText('V07 is active again. It runs on buys captured from now on.'),
+    ).toBeInTheDocument();
+    expect(await within(header()).findByRole('button', { name: 'Deactivate V07' })).toBeEnabled();
+    await waitFor(() => expect(screen.queryByText('V07 is passive')).not.toBeInTheDocument());
+    const spans = screen.getByRole('list', { name: 'Status history of V07' });
+    expect(within(spans).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+  });
+
+  it('never offers a switch or Edit for the baseline', async () => {
     renderPage(<VariationDetailPage />, {
       path: '/automation/variations/:label',
       url: '/automation/variations/V00',
     });
     expect(await screen.findByRole('table', { name: 'Settings of V00' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(within(header()).queryByRole('button', { name: /activate/i })).not.toBeInTheDocument();
+    expect(within(header()).getByText('Always active')).toBeInTheDocument();
   });
 
-  it('says "created" once after an edit, and only "replaces" after a reload', async () => {
+  it('says "created" once after an edit, and only "made from" after a reload', async () => {
     const opened = {
       pathname: '/automation/variations/V07.2',
       search: '?from=2026-10-30',
@@ -994,7 +1145,7 @@ describe('variations', () => {
       path: '/automation/variations/:label',
       url: reloaded,
     });
-    expect(await screen.findByText('V07.2 replaces V07.1')).toBeInTheDocument();
+    expect(await screen.findByText('V07.2 made from V10')).toBeInTheDocument();
     expect(screen.queryByText('V07.2 created')).not.toBeInTheDocument();
     expect(screen.queryByText(/that is from now on/)).not.toBeInTheDocument();
   });
@@ -1018,8 +1169,8 @@ describe('variations', () => {
     expect(
       within(grid).getByRole('link', { name: 'Open variation V07: settings and runs' }),
     ).toBeInTheDocument();
-    // The archived legacy label V10 shows by its name in the grid's rows.
-    expect(within(grid).getByRole('button', { name: 'Show V07.1 over time' })).toBeInTheDocument();
+    // The passive legacy label V10 shows as stored in the grid's rows.
+    expect(within(grid).getByRole('button', { name: 'Show V10 over time' })).toBeInTheDocument();
   });
 });
 

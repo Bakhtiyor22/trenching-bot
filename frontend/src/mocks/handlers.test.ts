@@ -736,35 +736,26 @@ describe('mock variation endpoints', () => {
     };
   };
 
-  it('lists the variations by name, filtered by state, and refuses an unknown state', async () => {
+  it('lists the variations by sequence with flat labels, filtered by state, and refuses an unknown state', async () => {
     const all = await automationApi.variations(null);
     expect(all.planId).toBe('decu-sweep-1');
-    // V07's line: V07, then the legacy label V10 named V07.1, then the dotted V07.2.
-    expect(all.items.map((v) => v.name)).toEqual([
-      ...MOCK_LABELS.slice(0, 8),
-      'V07.1',
-      'V07.2',
-      'V08',
-      'V09',
-    ]);
-    expect(all.items.map((v) => v.label)).toEqual([
-      ...MOCK_LABELS.slice(0, 8),
-      'V10',
-      'V07.2',
-      'V08',
-      'V09',
-    ]);
-    const archived = await automationApi.variations('ARCHIVED');
-    expect(archived.items.map((v) => v.label)).toEqual(['V07', 'V10']);
-    expect(archived.items[0]).toMatchObject({ replacedByLabel: 'V10', archivedAt: MOCK_EDIT_AT });
+    // Sequence order: the seeded V00–V09, the legacy V10, then the dotted V07.2 (seq 11), each shown as stored.
+    expect(all.items.map((v) => v.label)).toEqual([...MOCK_LABELS, 'V10', 'V07.2']);
+    expect(all.items.map((v) => v.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(all.items.every((v) => !('name' in v))).toBe(true);
+    const passive = await automationApi.variations('PASSIVE');
+    expect(passive.items.map((v) => v.label)).toEqual(['V07', 'V10']);
+    expect(passive.items[0]).toMatchObject({ replacedByLabel: 'V10', passiveSince: MOCK_EDIT_AT });
     expect((await automationApi.variations('ACTIVE')).items).toHaveLength(10);
     expect(await automationApi.variation('V07.2')).toMatchObject({
-      name: 'V07.2',
+      seq: 11,
       replacesLabel: 'V10',
+      earlierSpans: [],
     });
+    expect(await automationApi.variation('V10')).toMatchObject({ replacesLabel: 'V07' });
     expect(
       await failureOf(() =>
-        request(`${API_BASE}/automation/variations?state=GONE`).then(() => null),
+        request(`${API_BASE}/automation/variations?state=ARCHIVED`).then(() => null),
       ),
     ).toMatchObject({
       status: 400,
@@ -786,13 +777,13 @@ describe('mock variation endpoints', () => {
     });
   });
 
-  it('archives and creates on an edit (201), and answers a repeat with the same variation (200)', async () => {
+  it('makes the target passive and stores the next label on an edit (201), and answers a repeat (200)', async () => {
     const body = await editOf('V04', { takeProfitPercent: '80', stopLossPercent: '50' });
     const first = await automationApi.editVariation('V04', body);
     expect(first.created).toBe(true);
     expect(first.variation).toMatchObject({
-      label: 'V04.1',
-      name: 'V04.1',
+      label: 'V12',
+      seq: 12,
       state: 'ACTIVE',
       replacesLabel: 'V04',
       changedFromReplaced: ['stopLossBps'],
@@ -800,17 +791,17 @@ describe('mock variation endpoints', () => {
       config: { takeProfitBps: 8000, stopLossBps: 5000, stopLossPercent: '50' },
     });
     expect(first.variation.activeFrom).not.toBeNull();
-    expect(await v04()).toMatchObject({ state: 'ARCHIVED', replacedByLabel: 'V04.1' });
+    expect(await v04()).toMatchObject({ state: 'PASSIVE', replacedByLabel: 'V12' });
     const repeat = await automationApi.editVariation('V04', body);
     expect(repeat).toEqual({ variation: first.variation, created: false });
     expect((await automationApi.variations(null)).items).toHaveLength(13);
-    // An edit of the dotted V07.2 is V07.3; of the legacy V10, which is archived, none is allowed.
+    // An edit of the dotted V07.2 takes the next flat label too.
     const next = await automationApi.editVariation(
       'V07.2',
       await editOf('V07.2', { stopLossPercent: '45' }),
     );
-    expect(next.variation).toMatchObject({ label: 'V07.3', name: 'V07.3', replacesLabel: 'V07.2' });
-    // The archived variation keeps its runs.
+    expect(next.variation).toMatchObject({ label: 'V13', seq: 13, replacesLabel: 'V07.2' });
+    // The passive variation keeps its runs.
     const runs = await automationApi.sweepRuns({ label: 'V04', page: 0, size: 100 });
     expect(runs.total).toBeGreaterThan(0);
   });
@@ -821,7 +812,7 @@ describe('mock variation endpoints', () => {
       await editOf('V04', { referencePoint: 'BUY_SLOT_CLOSE' }),
     );
     expect(edited.variation).toMatchObject({
-      label: 'V04.1',
+      label: 'V12',
       changedFromReplaced: ['referencePoint'],
       differsFromAgreed: ['takeProfitBps', 'referencePoint'],
       config: { priceMeasure: 'POST_TRADE', referencePoint: 'BUY_SLOT_CLOSE' },
@@ -847,7 +838,7 @@ describe('mock variation endpoints', () => {
       failureOf(async () => automationApi.editVariation(label, await editOf(label, change)));
     expect(await refusal('V07', { stopLossPercent: '50' })).toMatchObject({
       status: 409,
-      code: 'VARIATION_ARCHIVED',
+      code: 'VARIATION_PASSIVE',
     });
     expect(await refusal('V00', { stopLossPercent: '50' })).toMatchObject({
       status: 409,
@@ -902,7 +893,11 @@ describe('mock variation endpoints', () => {
       variations: [
         ...createAutomationDb().variations,
         ...Array.from({ length: 500 - seeded }, (_, i) =>
-          mockVariation(`V${seeded + i}`, MOCK_AGREED_CONFIG, { state: 'ARCHIVED' }),
+          mockVariation(`V${seeded + i}`, MOCK_AGREED_CONFIG, {
+            seq: seeded + i,
+            state: 'PASSIVE',
+            passiveSince: MOCK_EDIT_AT,
+          }),
         ),
       ],
     });
@@ -973,13 +968,13 @@ describe('mock GET /api/runs count only', () => {
   });
 });
 
-describe('mock variation create and archive', () => {
+describe('mock variation create, activate and deactivate', () => {
   const configOf = async (label: string, change: Partial<VariationConfigRequest> = {}) => ({
     ...variationConfigRequest(formValuesFrom((await automationApi.variation(label)).config, null)),
     ...change,
   });
 
-  it('creates under the next base number (201), and answers a repeat with it (200)', async () => {
+  it('creates under the next label (201), and answers a repeat with it (200)', async () => {
     const body = {
       requestId: 'ui-create-1',
       config: await configOf('V00', { stopLossPercent: '45' }),
@@ -987,10 +982,11 @@ describe('mock variation create and archive', () => {
     const first = await automationApi.createVariation(body);
     expect(first.created).toBe(true);
     expect(first.variation).toMatchObject({
-      label: 'V11',
-      name: 'V11',
+      label: 'V12',
+      seq: 12,
       state: 'ACTIVE',
       replacesLabel: null,
+      earlierSpans: [],
     });
     expect(first.variation.activeFrom).not.toBeNull();
     expect(await automationApi.createVariation(body)).toEqual({
@@ -1005,7 +1001,7 @@ describe('mock variation create and archive', () => {
       config: await configOf('V00', { referencePoint: 'BUY_SLOT_CLOSE' }),
     });
     expect(slotClose.variation).toMatchObject({
-      label: 'V11',
+      label: 'V12',
       differsFromAgreed: ['referencePoint'],
       config: { referencePoint: 'BUY_SLOT_CLOSE' },
     });
@@ -1019,35 +1015,96 @@ describe('mock variation create and archive', () => {
     expect(created.variation.differsFromAgreed).toEqual(['stopLossBps']);
   });
 
-  it("refuses a copy of an active variation's settings, naming it, but not of an archived one", async () => {
+  it("refuses a copy of an active variation's settings, naming it, but not of a passive one", async () => {
     expect(
       await failureOf(async () =>
         automationApi.createVariation({ requestId: 'ui-create-2', config: await configOf('V04') }),
       ),
     ).toMatchObject({ status: 409, code: 'VARIATION_DUPLICATE', fields: { label: 'V04' } });
-    const archivedCopy = await automationApi.createVariation({
+    const passiveCopy = await automationApi.createVariation({
       requestId: 'ui-create-3',
       config: await configOf('V10'),
     });
-    expect(archivedCopy.created).toBe(true);
+    expect(passiveCopy.created).toBe(true);
   });
 
-  it('archives without a replacement, keeps the runs, and refuses the baseline', async () => {
-    const runsBefore = (await automationApi.sweepRuns({ label: 'V05', page: 0, size: 100 })).total;
-    const archived = await automationApi.archiveVariation('V05');
-    expect(archived).toMatchObject({ state: 'ARCHIVED', replacedByLabel: null });
-    expect(archived.archivedAt).not.toBeNull();
-    expect(await automationApi.archiveVariation('V05')).toEqual(archived);
-    expect((await automationApi.sweepRuns({ label: 'V05', page: 0, size: 100 })).total).toBe(
+  it('deactivates and activates again, keeping runs, labels and numbers, and records the ended span', async () => {
+    const runsBefore = (await automationApi.sweepRuns({ label: 'V04', page: 0, size: 100 })).total;
+    const passive = await automationApi.deactivateVariation('V04');
+    expect(passive).toMatchObject({
+      label: 'V04',
+      seq: 4,
+      state: 'PASSIVE',
+      replacedByLabel: null,
+    });
+    expect(passive.passiveSince).not.toBeNull();
+    // Asking for the state it already has changes nothing.
+    expect(await automationApi.deactivateVariation('V04')).toEqual(passive);
+    const active = await automationApi.activateVariation('V04');
+    expect(active).toMatchObject({ label: 'V04', seq: 4, state: 'ACTIVE', passiveSince: null });
+    expect(active.earlierSpans).toEqual([{ activeFrom: null, activeTo: passive.passiveSince }]);
+    expect(active.activeFrom).not.toBeNull();
+    expect(await automationApi.activateVariation('V04')).toEqual(active);
+    expect((await automationApi.sweepRuns({ label: 'V04', page: 0, size: 100 })).total).toBe(
       runsBefore,
     );
-    expect(await failureOf(() => automationApi.archiveVariation('V00'))).toMatchObject({
+    // A variation made active again can be edited again; the next label does not depend on state.
+    const edited = await automationApi.editVariation('V07.2', {
+      requestId: 'ui-edit-after-switch',
+      config: await configOf('V07.2', { stopLossPercent: '45' }),
+    });
+    expect(edited.variation.label).toBe('V12');
+    // A dotted label works in the path.
+    expect((await automationApi.activateVariation('V07.2')).label).toBe('V07.2');
+  });
+
+  it('refuses the baseline, an unknown label and each activation refusal with its code', async () => {
+    expect(await failureOf(() => automationApi.deactivateVariation('V00'))).toMatchObject({
       status: 409,
       code: 'VARIATION_BASELINE',
     });
-    expect(await failureOf(() => automationApi.archiveVariation('V99'))).toMatchObject({
+    expect(await failureOf(() => automationApi.deactivateVariation('V99'))).toMatchObject({
       status: 404,
       code: 'AUTOMATION_VARIATION_NOT_FOUND',
+    });
+    expect(await failureOf(() => automationApi.activateVariation('V99'))).toMatchObject({
+      status: 404,
+      code: 'AUTOMATION_VARIATION_NOT_FOUND',
+    });
+    // A new variation with V10's settings makes V10's activation a duplicate, naming it.
+    const twin = await automationApi.createVariation({
+      requestId: 'ui-create-twin',
+      config: await configOf('V10'),
+    });
+    expect(await failureOf(() => automationApi.activateVariation('V10'))).toMatchObject({
+      status: 409,
+      code: 'VARIATION_DUPLICATE',
+      fields: { label: twin.variation.label },
+    });
+    const states: Array<[string, string]> = [
+      ['variation-not-activatable', 'VARIATION_NOT_ACTIVATABLE'],
+      ['variation-history-limit', 'VARIATION_HISTORY_LIMIT_REACHED'],
+      ['variation-conflict', 'AUTOMATION_CONFLICT'],
+    ];
+    try {
+      for (const [state, code] of states) {
+        window.history.replaceState(null, '', `/?mockState=${state}`);
+        expect(await failureOf(() => automationApi.activateVariation('V07'))).toMatchObject({
+          status: 409,
+          code,
+        });
+      }
+      window.history.replaceState(null, '', '/?mockState=variation-not-activatable');
+      expect(await failureOf(() => automationApi.activateVariation('V07'))).toMatchObject({
+        fields: { minSignalSol: expect.stringMatching(/capture filter/) },
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+    // No refusal changed anything.
+    expect(await automationApi.variation('V07')).toMatchObject({
+      state: 'PASSIVE',
+      earlierSpans: [],
     });
   });
 });

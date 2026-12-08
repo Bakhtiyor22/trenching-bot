@@ -19,8 +19,6 @@ import { bpsToPercent } from '../lib/percent';
 import {
   addDecimal,
   compareEvaluations,
-  compareNames,
-  nextRevisionName,
   createAutomationDb,
   dayDetail,
   dayRows,
@@ -32,6 +30,7 @@ import {
   mockDayOf,
   mockDayStart,
   mockVariation,
+  MOCK_BASELINE_LABEL,
   type AutomationDb,
 } from './automationFixtures';
 import { SOL_MINT } from './fixtures';
@@ -42,8 +41,12 @@ import { mockState } from './previewState';
  * `/api/automation` mocks with the backend's filters, sorts, paging, refusals and day scoring. Mock states:
  * `automation-off` answers 404 like a backend with automation disabled; `automation-phase0` is discovery only (every day
  * pending); `automation-empty` has no buys yet; `automation-idle` has no active backfill, so a new one can start;
- * `variation-conflict` loses every variation edit to a concurrent one (409 AUTOMATION_CONFLICT); `variation-limit`
- * refuses every edit as if the plan already held its 500 variations (409 VARIATION_LIMIT_REACHED).
+ * `variation-conflict` loses every variation edit, create and activation to a concurrent one (409 AUTOMATION_CONFLICT);
+ * `variation-limit` refuses every edit as if the plan already held its 500 variations (409 VARIATION_LIMIT_REACHED);
+ * `variation-history-limit` refuses every activation as if the plan already held its 2,000 earlier spans (409
+ * VARIATION_HISTORY_LIMIT_REACHED); `variation-not-activatable` refuses every activation as if the capture filter had
+ * been raised above each variation's minimum signal size (409 VARIATION_NOT_ACTIVATABLE). An activation of settings an
+ * active variation already has is refused as a duplicate in every state.
  */
 
 let db: AutomationDb = createAutomationDb();
@@ -172,10 +175,14 @@ function completeConfigRefusal(config: VariationConfigRequest | undefined): Resp
     : null;
 }
 
-/** A new variation's label: V and one more than the highest number any label starts with, two digits at least. */
-function nextBaseLabel(): string {
-  const highest = Math.max(...db.variations.map((v) => Number(/^V(\d+)/.exec(v.label)?.[1] ?? 0)));
-  return `V${String(highest + 1).padStart(2, '0')}`;
+/** The next variation's sequence number: one past the highest of every row, active or passive. */
+function nextSeq(): number {
+  return Math.max(...db.variations.map((v) => v.seq)) + 1;
+}
+
+/** Plan Domain Rule 1: `V` and the sequence number, two digits at least. */
+function labelOf(seq: number): string {
+  return `V${String(seq).padStart(2, '0')}`;
 }
 
 /** The distinct configuration hashes `label`'s sweep runs ran with; null for a label the plan does not hold. */
@@ -236,38 +243,78 @@ function limitRefusal(): Response | null {
     : null;
 }
 
-/** Plan Domain Rule 2: archive `old` and insert its next version, under its name, in one step. */
+/** Plan Domain Rule 10: make `old` passive and insert its next version under the next label, in one step. */
 function applyEdit(
   old: AutomationVariation,
   config: Config,
   requestId: string,
 ): AutomationVariation {
   const now = new Date().toISOString();
-  const label = nextRevisionName(old);
-  const created = mockVariation(label, config, {
+  const seq = nextSeq();
+  const created = mockVariation(labelOf(seq), config, {
+    seq,
     replacesLabel: old.label,
     changedFromReplaced: differingProperties(config, old.config),
     activeFrom: now,
     createdAt: now,
   });
-  old.state = 'ARCHIVED';
-  old.archivedAt = now;
+  old.state = 'PASSIVE';
+  old.passiveSince = now;
   old.replacedByLabel = created.label;
   db.variations.push(created);
-  db.variations.sort((a, b) => compareNames(a.name ?? a.label, b.name ?? b.label));
   editRequestIds.set(requestId, created.label);
   editTargets.set(requestId, old.label);
   return created;
 }
 
-/** A new variation under the next base number, replacing nothing, active from now. */
+/** A new variation under the next label, replacing nothing, active from now. */
 function applyCreate(config: Config, requestId: string): AutomationVariation {
   const now = new Date().toISOString();
-  const created = mockVariation(nextBaseLabel(), config, { activeFrom: now, createdAt: now });
+  const seq = nextSeq();
+  const created = mockVariation(labelOf(seq), config, { seq, activeFrom: now, createdAt: now });
   db.variations.push(created);
-  db.variations.sort((a, b) => compareNames(a.name ?? a.label, b.name ?? b.label));
   createRequestIds.set(requestId, created.label);
   return created;
+}
+
+/** Plan Domain Rule 7, in the backend's order; null when `variation` may be made active again. */
+function activationRefusal(variation: AutomationVariation): Response | null {
+  const state = mockState();
+  if (state === 'variation-conflict')
+    return error(409, 'AUTOMATION_CONFLICT', 'The variation was changed concurrently');
+  const duplicate = duplicateRefusal(variation.config, variation.label);
+  if (duplicate) return duplicate;
+  const captureMin = current().status.captureMinSignalSol;
+  const min = variation.config.minSignalSol;
+  if (
+    state === 'variation-not-activatable' ||
+    min == null ||
+    (isDecimalString(min) && compareDecimals(min, captureMin) < 0)
+  )
+    return error(
+      409,
+      'VARIATION_NOT_ACTIVATABLE',
+      `Variation ${variation.label} cannot be activated`,
+      { minSignalSol: `must be at least the capture filter, ${captureMin} SOL` },
+    );
+  if (state === 'variation-history-limit')
+    return error(
+      409,
+      'VARIATION_HISTORY_LIMIT_REACHED',
+      'The plan already holds 2000 earlier spans',
+    );
+  return null;
+}
+
+/** Plan Domain Rule 6: the ended span becomes the next earlier span; the current one starts now. */
+function applyActivate(variation: AutomationVariation): void {
+  variation.earlierSpans = [
+    ...variation.earlierSpans,
+    { activeFrom: variation.activeFrom, activeTo: variation.passiveSince! },
+  ];
+  variation.state = 'ACTIVE';
+  variation.activeFrom = new Date().toISOString();
+  variation.passiveSince = null;
 }
 
 /** The backend's retry rule, in its order: not failed, a failure no retry can fix, a backfill still scanning, capture off. */
@@ -724,9 +771,9 @@ export function createAutomationHandlers(
       const blocked = off();
       if (blocked) return blocked;
       const state = new URL(request.url).searchParams.get('state');
-      if (state != null && state !== 'ACTIVE' && state !== 'ARCHIVED')
+      if (state != null && state !== 'ACTIVE' && state !== 'PASSIVE')
         return error(400, 'INVALID_REQUEST', 'Request parameter has an invalid value', {
-          state: 'must be ACTIVE or ARCHIVED',
+          state: 'must be ACTIVE or PASSIVE',
         });
       const data = current();
       return HttpResponse.json({
@@ -772,9 +819,9 @@ export function createAutomationHandlers(
         );
       if (mockState() === 'variation-conflict')
         return error(409, 'AUTOMATION_CONFLICT', 'The variation was changed concurrently');
-      if (old.state === 'ARCHIVED')
-        return error(409, 'VARIATION_ARCHIVED', `Variation ${label} is archived`);
-      if (old.differsFromAgreed.length === 0)
+      if (old.state === 'PASSIVE')
+        return error(409, 'VARIATION_PASSIVE', `Variation ${label} is passive`);
+      if (old.label === MOCK_BASELINE_LABEL)
         return error(409, 'VARIATION_BASELINE', `Variation ${label} is the agreed baseline`);
       const refusal = completeConfigRefusal(body.config) ?? configRefusal(body.config!);
       if (refusal) return refusal;
@@ -809,7 +856,7 @@ export function createAutomationHandlers(
       if (stored) return stored;
       return HttpResponse.json(applyCreate(config, requestId), { status: 201 });
     }),
-    http.post('/api/automation/variations/:label/archive', async ({ params }) => {
+    http.post('/api/automation/variations/:label/activate', async ({ params }) => {
       await wait();
       const blocked = off();
       if (blocked) return blocked;
@@ -817,12 +864,27 @@ export function createAutomationHandlers(
       const variation = db.variations.find((v) => v.label === label);
       if (!variation)
         return error(404, 'AUTOMATION_VARIATION_NOT_FOUND', `No automation variation ${label}`);
-      if (variation.state === 'ACTIVE' && variation.differsFromAgreed.length === 0)
+      // Activating an active variation changes nothing and writes no span.
+      if (variation.state === 'ACTIVE') return HttpResponse.json(variation);
+      const refusal = activationRefusal(variation);
+      if (refusal) return refusal;
+      applyActivate(variation);
+      return HttpResponse.json(variation);
+    }),
+    http.post('/api/automation/variations/:label/deactivate', async ({ params }) => {
+      await wait();
+      const blocked = off();
+      if (blocked) return blocked;
+      const label = String(params.label);
+      const variation = db.variations.find((v) => v.label === label);
+      if (!variation)
+        return error(404, 'AUTOMATION_VARIATION_NOT_FOUND', `No automation variation ${label}`);
+      if (label === MOCK_BASELINE_LABEL)
         return error(409, 'VARIATION_BASELINE', `Variation ${label} is the agreed baseline`);
-      // Archiving an archived variation changes nothing; no row, run or day is removed either way.
+      // Deactivating a passive variation changes nothing; no row, run or day is removed either way.
       if (variation.state === 'ACTIVE') {
-        variation.state = 'ARCHIVED';
-        variation.archivedAt = new Date().toISOString();
+        variation.state = 'PASSIVE';
+        variation.passiveSince = new Date().toISOString();
       }
       return HttpResponse.json(variation);
     }),

@@ -82,12 +82,12 @@ export function Scoreboard({
           >
             <UnstyledButton
               onClick={() => onSelect?.(e.label)}
-              aria-label={`Show ${book.name(e.label)} over time`}
+              aria-label={`Show ${e.label} over time`}
               style={{ display: 'block', width: '100%' }}
             >
               <Stack gap={8}>
                 <Group justify="space-between" wrap="nowrap" gap="xs">
-                  <VariationName name={book.name(e.label)} change={book.describe(e.label)} />
+                  <VariationName name={e.label} change={book.describe(e.label)} />
                   <EvaluationChip status={e.status} pendingDay={e.pendingDay} />
                 </Group>
                 <PnlBarCell
@@ -95,7 +95,7 @@ export function Scoreboard({
                   realized={e.realizedPnl}
                   scale={scale}
                   faded={e.status === 'NO_RESULT' || e.status === 'PENDING'}
-                  label={book.name(e.label)}
+                  label={e.label}
                 />
                 <Group justify="space-between" gap="xs">
                   <Text size="xs" c="dimmed">
@@ -156,12 +156,12 @@ export function Scoreboard({
                     {onSelect ? (
                       <UnstyledButton
                         onClick={() => onSelect(e.label)}
-                        aria-label={`Show ${book.name(e.label)} over time`}
+                        aria-label={`Show ${e.label} over time`}
                       >
-                        <VariationName name={book.name(e.label)} change={book.describe(e.label)} />
+                        <VariationName name={e.label} change={book.describe(e.label)} />
                       </UnstyledButton>
                     ) : (
-                      <VariationName name={book.name(e.label)} change={book.describe(e.label)} />
+                      <VariationName name={e.label} change={book.describe(e.label)} />
                     )}
                     <OpenVariation label={e.label} />
                   </Stack>
@@ -175,7 +175,7 @@ export function Scoreboard({
                     realized={e.realizedPnl}
                     scale={scale}
                     faded={e.status === 'NO_RESULT' || e.status === 'PENDING'}
-                    label={book.name(e.label)}
+                    label={e.label}
                   />
                 </Table.Td>
                 <Table.Td ta="right">

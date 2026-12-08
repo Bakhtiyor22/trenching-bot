@@ -53,7 +53,6 @@ import { MAX_COMPARED_RUNS, paths } from '../../paths';
 import {
   dayInfo,
   daySpanText,
-  nameOf,
   tradingDayOf,
   zoneDateTime,
   zoneLabel,
@@ -788,7 +787,7 @@ export function RunsPage() {
       />
     );
   } else if (data.items.length === 0) {
-    const labels = activeFilterLabels(filters, datasetName, book.name);
+    const labels = activeFilterLabels(filters, datasetName);
     body = (
       <EmptyState
         title="No runs match"
@@ -896,7 +895,7 @@ export function RunsPage() {
               description="Runs with its settings, any run with identical settings included"
               data={book.variations.map((v) => ({
                 value: v.label,
-                label: `${nameOf(v)}${v.state === 'ARCHIVED' ? ' (archived)' : ''}`,
+                label: `${v.label}${v.state === 'PASSIVE' ? ' (passive)' : ''}`,
               }))}
               value={filters.variation}
               onChange={(value) => update({ set: { variation: value } })}

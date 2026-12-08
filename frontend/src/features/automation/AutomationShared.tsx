@@ -9,6 +9,7 @@ import {
   type AutomationSession,
   type AutomationStatus,
   type EvaluationStatus,
+  type VariationState,
 } from '../../api/automation';
 import { ApiError } from '../../api/client';
 import { ShortId } from '../../components/DisplayValues';
@@ -618,8 +619,8 @@ export function DayLink({
 }
 
 /**
- * A link to a variation's page (its settings and runs), shown by its name and linked by its label. `children` replaces
- * the name; an `aria-label` says where it goes when the visible text is only an arrow.
+ * A link to a variation's page (its settings and runs), shown by its label. `children` replaces the label; an
+ * `aria-label` says where it goes when the visible text is only an arrow.
  */
 export function VariationLink({
   label,
@@ -630,8 +631,6 @@ export function VariationLink({
   children?: ReactNode;
   size?: 'xs' | 'sm';
 }) {
-  const book = useVariationBook();
-  const name = book.name(label);
   return (
     <Anchor
       component={Link}
@@ -639,15 +638,15 @@ export function VariationLink({
       size={size}
       ff={children ? undefined : 'monospace'}
       fw={children ? undefined : 600}
-      aria-label={children ? `Open variation ${name}: settings and runs` : undefined}
+      aria-label={children ? `Open variation ${label}: settings and runs` : undefined}
       onClick={(event) => event.stopPropagation()}
     >
-      {children ?? name}
+      {children ?? label}
     </Anchor>
   );
 }
 
-/** A variation's name as a link to its page, followed by what it changes ("take profit 80%") when known. */
+/** A variation's label as a link to its page, followed by what it changes ("take profit 80%") when known. */
 export function VariationLabel({ label }: { label: string }) {
   const book = useVariationBook();
   const text = book.describe(label);
@@ -664,19 +663,13 @@ export function VariationLabel({ label }: { label: string }) {
   );
 }
 
-/** Active, or Archived with the name of its replacement; never colour alone. */
-export function VariationStateChip({
-  state,
-  replacedBy,
-}: {
-  state: 'ACTIVE' | 'ARCHIVED';
-  replacedBy?: string | null;
-}) {
+/** Active or Passive, as glyph and word; never colour alone. */
+export function VariationStateChip({ state }: { state: VariationState }) {
   return state === 'ACTIVE' ? (
     <StatusChip tone="running">Active</StatusChip>
   ) : (
     <StatusChip tone="neutral" glyph="▣">
-      {replacedBy ? `Archived · replaced by ${replacedBy}` : 'Archived'}
+      Passive
     </StatusChip>
   );
 }

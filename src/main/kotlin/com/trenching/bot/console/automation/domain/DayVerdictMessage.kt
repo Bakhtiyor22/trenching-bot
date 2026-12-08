@@ -11,7 +11,7 @@ import java.util.Locale
  * The message for a scored trading day (notification plan Rule 5), closest first: the title says how many variations passed and
  * names them, or the best one when none did; then the window and the pass rule; then every pass with the closest miss, or the
  * closest three and how far the rest trail. Variations rank as the console's scoreboard does: passes, then misses, then those with
- * too few signals, each by worst case, then by name. Nothing until the day has a row and none of its rows is pending. A pure
+ * too few signals, each by worst case, then by sequence number. Nothing until the day has a row and none of its rows is pending. A pure
  * function of the day's rows and the rule that judged them.
  */
 object DayVerdictMessage {
@@ -22,21 +22,19 @@ object DayVerdictMessage {
     private val PASSED = DayStanding.Decided(EvaluationStatus.SUCCESS)
     private val TOO_FEW_SIGNALS = DayStanding.Decided(EvaluationStatus.NO_RESULT)
 
-    /** [names] holds the name of every variation of the plan by label; a verdict whose label is missing fails the build of the message. */
-    fun of(day: LocalDate, verdicts: List<DayVerdict>, names: Map<String, VariationName>, rule: EvaluationRule): OutboundNotification? {
+    fun of(day: LocalDate, verdicts: List<DayVerdict>, rule: EvaluationRule): OutboundNotification? {
         if (verdicts.isEmpty() || verdicts.any { it.standing is DayStanding.Pending }) return null
-        val nameOf = { verdict: DayVerdict -> checkNotNull(names[verdict.label]) { "A verdict names no variation of the plan planId=${verdict.planId} label=${verdict.label}" } }
         val ranked = verdicts.sortedWith(
-            compareBy<DayVerdict> { it.standing.rank }.thenByDescending { it.tally.worstCasePnl }.then(compareBy(VariationName.ORDER, nameOf)),
+            compareBy<DayVerdict> { it.standing.rank }.thenByDescending { it.tally.worstCasePnl }.thenBy { it.seq },
         )
         val (passed, missed) = ranked.partition { it.standing == PASSED }
-        val line = { verdict: DayVerdict -> variationLine(verdict, nameOf(verdict), rule) }
+        val line = { verdict: DayVerdict -> variationLine(verdict, rule) }
         val dayText = DAY_FORMAT.format(day)
         val best = ranked.first()
         val title = if (passed.isEmpty()) {
-            "$dayText: none of ${verdicts.size} passed${SEPARATOR}best ${nameOf(best).text} ${NotificationText.signedSol(best.tally.worstCasePnl)}"
+            "$dayText: none of ${verdicts.size} passed${SEPARATOR}best ${best.label} ${NotificationText.signedSol(best.tally.worstCasePnl)}"
         } else {
-            "$dayText: ${passed.size} of ${verdicts.size} passed$SEPARATOR${namedPasses(passed.map { nameOf(it).text })}"
+            "$dayText: ${passed.size} of ${verdicts.size} passed$SEPARATOR${namedPasses(passed.map { it.label })}"
         }
         val details = if (passed.isEmpty()) {
             listOf("Closest:") + missed.take(CLOSEST_SHOWN).map(line) + listOfNotNull(restLine(missed.drop(CLOSEST_SHOWN)))
@@ -54,17 +52,17 @@ object DayVerdictMessage {
 
     fun key(planId: String, day: LocalDate): String = "${NotificationKind.DAY_VERDICT.name}|$planId|$day"
 
-    private fun variationLine(verdict: DayVerdict, name: VariationName, rule: EvaluationRule): String {
+    private fun variationLine(verdict: DayVerdict, rule: EvaluationRule): String {
         val signals = verdict.tally.signals
         val shortfall = if (verdict.standing == TOO_FEW_SIGNALS) ", needs ${rule.minSignals}" else ""
-        return "${name.text} worst ${NotificationText.signedAmount(verdict.tally.worstCasePnl)}$SEPARATOR" +
+        return "${verdict.label} worst ${NotificationText.signedAmount(verdict.tally.worstCasePnl)}$SEPARATOR" +
             "realized ${NotificationText.signedAmount(verdict.tally.realizedPnl)}$SEPARATOR" +
             (if (signals == 1) "1 signal" else "$signals signals") + shortfall
     }
 
-    private fun namedPasses(names: List<String>): String {
-        val named = names.take(PASSES_NAMED_IN_TITLE).joinToString(", ")
-        return if (names.size > PASSES_NAMED_IN_TITLE) "$named and ${names.size - PASSES_NAMED_IN_TITLE} more" else named
+    private fun namedPasses(labels: List<String>): String {
+        val named = labels.take(PASSES_NAMED_IN_TITLE).joinToString(", ")
+        return if (labels.size > PASSES_NAMED_IN_TITLE) "$named and ${labels.size - PASSES_NAMED_IN_TITLE} more" else named
     }
 
     /** The misses not shown: the best worst case among those with enough signals, then how many had too few. */

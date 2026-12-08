@@ -4,8 +4,8 @@ import { paths } from '../../paths';
 import { useVariationBook } from '../automation/useVariationBook';
 
 /**
- * The variations whose sweep produced the run, each by its name as a link to its page (linked by its label), an
- * archived one marked so it never reads as current. "—" with a reason when none did; a plain "—" when the backend does
+ * The variations whose sweep produced the run, each by its label as a link to its page, a passive one marked so it
+ * never reads as current. "—" with a reason when none did; a plain "—" when the backend does
  * not say (an older one sends no `variations`).
  */
 export function RunVariations({ variations }: { variations: string[] | undefined }) {
@@ -27,8 +27,7 @@ export function RunVariations({ variations }: { variations: string[] | undefined
   return (
     <Group gap={8} wrap="nowrap">
       {variations.map((label) => {
-        const name = book.name(label);
-        const archived = book.archived(label);
+        const passive = book.passive(label);
         return (
           <Group key={label} gap={4} wrap="nowrap">
             <Anchor
@@ -37,15 +36,15 @@ export function RunVariations({ variations }: { variations: string[] | undefined
               ff="monospace"
               size="sm"
               fw={600}
-              c={archived ? 'dimmed' : undefined}
+              c={passive ? 'dimmed' : undefined}
               onClick={(e) => e.stopPropagation()}
-              aria-label={`Open variation ${name}${archived ? ', archived' : ''}`}
+              aria-label={`Open variation ${label}${passive ? ', passive' : ''}`}
             >
-              {name}
+              {label}
             </Anchor>
-            {archived && (
+            {passive && (
               <Text span size="xs" c="dimmed" aria-hidden>
-                archived
+                passive
               </Text>
             )}
           </Group>
