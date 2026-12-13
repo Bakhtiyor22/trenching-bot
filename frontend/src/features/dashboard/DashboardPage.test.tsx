@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_TOTAL_PNL, dashboardFixture } from '../../mocks/fixtures';
+import { rpcAccountsFixture, type RpcAccountScenario } from '../../mocks/rpcAccountFixtures';
 import { server } from '../../mocks/server';
 import { formatSignedDecimal } from '../../lib/decimal';
 import { renderPage } from '../../test/render';
@@ -37,7 +38,7 @@ describe('DashboardPage', () => {
     // Backend codes read as words.
     expect(within(app).getByText('Up')).toBeInTheDocument();
     expect(within(db).getByText('Up')).toBeInTheDocument();
-    expect(within(solana).getByText(/Set SOLANA_RPC_URL to enable/)).toBeInTheDocument();
+    expect(within(solana).getByText(/add an RPC account to enable/)).toBeInTheDocument();
     // Neutral, not an error color.
     expect(within(solana).getByText('Not configured')).not.toHaveStyle({
       color: 'var(--mantine-color-red-text)',
@@ -104,5 +105,98 @@ describe('DashboardPage', () => {
     renderPage(<DashboardPage />);
     expect(await screen.findByText('Dashboard unavailable')).toBeInTheDocument();
     expect(screen.getByText(/The backend is not reachable \(HTTP 502\)/)).toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage RPC accounts', () => {
+  const HOLD = 'Capture is held until an account has credits again';
+
+  function accountsAre(scenario: RpcAccountScenario) {
+    server.use(
+      http.get('/api/solana/accounts', () => HttpResponse.json(rpcAccountsFixture(scenario))),
+    );
+  }
+
+  const accountsTable = () => screen.findByRole('table', { name: 'RPC accounts' });
+  const rowOf = async (name: string) => {
+    const table = await accountsTable();
+    const header = within(table).getByRole('rowheader', { name: new RegExp(`^${name}`) });
+    return header.closest('tr') as HTMLElement;
+  };
+
+  it('lists every account in failover order with its state, credits used of the limit, credits left and cycle end', async () => {
+    accountsAre('mixed');
+    renderPage(<DashboardPage />);
+    const table = await accountsTable();
+    const headers = within(table)
+      .getAllByRole('rowheader')
+      .map((h) => h.textContent);
+    // Each named by its project and the end of its key; an imported account has no key hint.
+    expect(headers).toEqual(['Trenching main…a1b2', 'Research…c3d4', 'Devnet test', 'Spare…e5f6']);
+
+    const active = await rowOf('Research');
+    expect(within(active).getByText('In use', { selector: '.console-chip' })).toBeInTheDocument();
+    expect(within(active).getByText('587,700')).toBeInTheDocument();
+    expect(within(active).getByText('/ 1,000,000')).toBeInTheDocument();
+    const meter = within(active).getByRole('meter', {
+      name: 'Research: credits used of the limit',
+    });
+    expect(meter).toHaveAttribute('aria-valuenow', '587700');
+    expect(meter).toHaveAttribute('aria-valuemax', '1000000');
+    expect(within(active).getByText('412,300')).toBeInTheDocument();
+    expect(within(active).getByText('in 15 days')).toBeInTheDocument();
+
+    expect(
+      within(await rowOf('Trenching main')).getByText('Out of credits', {
+        selector: '.console-chip',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf('Devnet test')).getByText('Wrong network', { selector: '.console-chip' }),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf('Spare')).getByText('Standby', { selector: '.console-chip' }),
+    ).toBeInTheDocument();
+
+    const total = screen.getByRole('group', { name: 'Credits left across all accounts' });
+    expect(within(total).getByText('1,286,412')).toBeInTheDocument();
+    expect(within(total).getByText('/ 3,000,000')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Accounts page' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
+    expect(screen.queryByText(HOLD)).not.toBeInTheDocument();
+  });
+
+  it('marks a low balance in words', async () => {
+    accountsAre('low-balance');
+    renderPage(<DashboardPage />);
+    expect(within(await rowOf('Trenching main')).getByText('low')).toBeInTheDocument();
+    expect(within(await rowOf('Research')).queryByText('low')).not.toBeInTheDocument();
+  });
+
+  it('shows the hold when no account can take requests', async () => {
+    accountsAre('all-out');
+    renderPage(<DashboardPage />);
+    expect(await screen.findByText(HOLD)).toBeInTheDocument();
+    expect(await accountsTable()).toBeInTheDocument();
+  });
+
+  it('says when no account is set up', async () => {
+    renderPage(<DashboardPage />);
+    expect(await screen.findByText('No RPC account is set up')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'RPC accounts' })).not.toBeInTheDocument();
+    expect(screen.queryByText(HOLD)).not.toBeInTheDocument();
+  });
+
+  it('keeps the rest of the dashboard when the accounts cannot be loaded', async () => {
+    server.use(
+      http.get('/api/solana/accounts', () =>
+        HttpResponse.json({ code: 'UNAVAILABLE', message: 'Backend unreachable' }, { status: 503 }),
+      ),
+    );
+    renderPage(<DashboardPage />);
+    expect(await screen.findByText('Could not load the RPC accounts')).toBeInTheDocument();
+    expect(screen.getByLabelText('Application health: Up')).toBeInTheDocument();
   });
 });

@@ -9,8 +9,8 @@ import com.trenching.bot.apiusage.ApiUsageRecorder
 import com.trenching.bot.console.solana.accounts.application.RpcAccountBalances
 import com.trenching.bot.console.solana.accounts.domain.BalanceProblem
 import com.trenching.bot.console.solana.accounts.domain.BalanceRead
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfigs
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountName
+import com.trenching.bot.console.solana.accounts.domain.HeliusApiKeys
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfig
 import java.net.URI
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
@@ -27,7 +27,6 @@ import java.nio.charset.StandardCharsets
  * `projectUsage`, whatever came back; one that could not be built is not, since nothing was sent.
  */
 class HeliusUsageClient(
-    private val accounts: RpcAccountConfigs,
     baseUrl: String,
     private val restClient: RestClient,
     private val mapper: ObjectMapper,
@@ -35,10 +34,9 @@ class HeliusUsageClient(
 ) : RpcAccountBalances {
     private val baseUrl = baseUrl.trim().trimEnd('/')
 
-    override fun read(account: RpcAccountName): BalanceRead {
-        val config = requireNotNull(accounts[account]) { "RPC account is not configured account=${account.label}" }
-        val projectId = config.projectId ?: return BalanceRead.Unavailable(BalanceProblem.NO_PROJECT_ID)
-        val apiKey = HeliusApiKeys.fromRpcUrl(config.endpoint) ?: return BalanceRead.Unavailable(BalanceProblem.NO_API_KEY)
+    override fun read(account: RpcAccountConfig): BalanceRead {
+        val projectId = account.projectId ?: return BalanceRead.Unavailable(BalanceProblem.NO_PROJECT_ID)
+        val apiKey = HeliusApiKeys.fromRpcUrl(account.endpoint) ?: return BalanceRead.Unavailable(BalanceProblem.NO_API_KEY)
         return try {
             restClient.get().uri(usageUri(projectId)).header(API_KEY_HEADER, apiKey).exchange { _, response ->
                 val status = response.statusCode.value()

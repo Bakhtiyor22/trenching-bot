@@ -32,7 +32,7 @@ import com.trenching.bot.console.automation.infrastructure.persistence.Automatio
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationSweepRunRepository
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationWatermarkRepository
 import com.trenching.bot.console.automation.mapper.AutomationRecordMapper
-import com.trenching.bot.console.config.SolanaRpcProperties
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import com.trenching.bot.replay.domain.RunStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -65,7 +65,7 @@ class AutomationQueryService(
     private val properties: AutomationProperties,
     private val runtime: AutomationRuntime,
     private val usage: ApiUsageReports,
-    private val rpc: SolanaRpcProperties,
+    private val rpc: RpcAvailability,
     @param:Qualifier(SimulationClock.NAME) private val clock: Clock,
 ) {
     fun status(): AutomationStatus {
@@ -89,7 +89,7 @@ class AutomationQueryService(
             watermark = stored?.takeIf { mapper.toCursor(it) != DiscoveryCursor.ORIGIN }?.let(mapper::toWatermark),
             requestsLast24h = usage.report(ApiUsagePeriod.LAST_24_HOURS, null).totals.requests,
             maxRequestsPer24h = properties.maxRequestsPer24h,
-            rpcConfigured = !rpc.rpcUrl.isNullOrBlank(),
+            rpcConfigured = rpc.configured(),
             lastTickAt = heartbeat.lastTickAt,
             nextTickAt = heartbeat.lastTickAt?.takeIf { properties.enabled }?.plus(properties.tickInterval),
             lastDiscoveryAt = heartbeat.lastDiscoveryAt,

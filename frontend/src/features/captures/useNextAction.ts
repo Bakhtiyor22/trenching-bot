@@ -133,7 +133,7 @@ export function useNextAction(session: CaptureSession, config?: CaptureConfig) {
     action && (actionSteps[action.kind] === 'WALLET' || actionSteps[action.kind] === 'MARKET');
   const unavailable =
     config && needsRpc && !config.rpcConfigured
-      ? 'Configure SOLANA_RPC_URL in the backend process to start this step.'
+      ? 'Add an RPC account on the Accounts page to start this step.'
       : config && action?.kind === 'CAPTURE_RATES' && !config.ratesConfigured
         ? 'Reference-rate capture is not configured.'
         : null;

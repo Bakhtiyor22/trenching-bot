@@ -562,9 +562,12 @@ export function StatusAlerts({ status }: { status: AutomationStatus }) {
   return (
     <>
       {!status.rpcConfigured && (
-        <Alert color="red" variant="light" title="No Solana RPC configured">
-          Discovery cannot read Decu's buys. Configure <Code>SOLANA_RPC_URL</Code> in the backend
-          process.
+        <Alert color="red" variant="light" title="No RPC account yet">
+          Discovery cannot read Decu's buys. Add a Helius account on the{' '}
+          <Anchor component={Link} to={paths.accounts} inherit>
+            Accounts page
+          </Anchor>
+          .
         </Alert>
       )}
       {/* The automation API reports no hold of its own: the accounts read is what says no account can take requests. */}

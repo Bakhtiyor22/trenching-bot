@@ -17,6 +17,7 @@ import {
   IconDashboard,
   IconDatabase,
   IconGauge,
+  IconKey,
   IconPlay,
   IconRuns,
   IconSatellite,
@@ -186,6 +187,13 @@ export function CommandPalette() {
           keywords: ['requests', 'rate limit', 'provider'],
           leftSection: <IconGauge size={16} />,
           onClick: () => open(paths.usage),
+        },
+        {
+          id: 'go-accounts',
+          label: 'RPC accounts',
+          keywords: ['helius', 'api key', 'credits', 'failover', 'add account'],
+          leftSection: <IconKey size={16} />,
+          onClick: () => open(paths.accounts),
         },
         {
           id: 'go-solana',

@@ -1,4 +1,4 @@
-import type { RpcAccount, RpcAccountName, RpcAccounts } from '../../api/types';
+import type { RpcAccount, RpcAccounts } from '../../api/types';
 import type { StatusTone } from '../../components/StatusChip';
 import { formatCount, formatDay, humanizeCode } from '../../lib/format';
 
@@ -9,22 +9,18 @@ import { formatCount, formatDay, humanizeCode } from '../../lib/format';
 export const LOW_BALANCE_PERCENT = 10;
 
 const DAY_MS = 86_400_000;
-const ACCOUNT_ORDER: readonly string[] = ['primary', 'backup'] satisfies RpcAccountName[];
-const ACCOUNT_LABELS: Record<string, string> = { primary: 'Primary', backup: 'Backup' };
 
-/** "primary" → "Primary"; a name this version does not know is turned into words. */
-export function accountLabel(name: string): string {
-  return ACCOUNT_LABELS[name] ?? humanizeCode(name);
+/** The most accounts the backend stores. */
+export const MAX_ACCOUNTS = 20;
+
+/** "#3": an account's place in the failover order. */
+export function positionLabel(position: number): string {
+  return `#${position}`;
 }
 
-/** The environment variable that holds an account's RPC URL on the server. Only its name is ever shown. */
-export function rpcUrlVariable(name: string): string {
-  return name === 'backup' ? 'SOLANA_RPC_BACKUP_URL' : 'SOLANA_RPC_URL';
-}
-
-/** The environment variable that holds an account's Helius project id on the server. Only its name is ever shown. */
-export function projectIdVariable(name: string): string {
-  return name === 'backup' ? 'HELIUS_BACKUP_PROJECT_ID' : 'HELIUS_PROJECT_ID';
+/** "…a1b2", the last characters of the account's API key; null when there is none to show (an imported endpoint). */
+export function keyHintLabel(keyHint: string | null | undefined): string | null {
+  return keyHint ? `…${keyHint}` : null;
 }
 
 export interface AccountStateChip {
@@ -40,7 +36,7 @@ const STATE_CHIPS: Record<string, Omit<AccountStateChip, 'known'>> = {
   STANDBY: { label: 'Standby', tone: 'neutral', glyph: '◷' },
   OUT_OF_CREDITS: { label: 'Out of credits', tone: 'attention', glyph: '▲' },
   WRONG_NETWORK: { label: 'Wrong network', tone: 'failure', glyph: '✕' },
-  NOT_CONFIGURED: { label: 'Not configured', tone: 'neutral', glyph: '–' },
+  UNREADABLE: { label: 'Unreadable', tone: 'failure', glyph: '✕' },
 };
 
 /** An account state as a chip: in use is the only green one, out of credits needs attention, a wrong network fails. */
@@ -51,13 +47,24 @@ export function accountStateChip(state: string): AccountStateChip {
     : { label: humanizeCode(state), tone: 'neutral', glyph: '–', known: false };
 }
 
-/** The accounts with the primary first, whatever order they arrived in; unknown names keep their order after them. */
+/** The accounts by position, the order the bot uses them in, whatever order they arrived in. */
 export function orderedAccounts(accounts: RpcAccount[]): RpcAccount[] {
-  const rank = (name: string) => {
-    const at = ACCOUNT_ORDER.indexOf(name);
-    return at < 0 ? ACCOUNT_ORDER.length : at;
-  };
-  return [...accounts].sort((a, b) => rank(a.name) - rank(b.name));
+  return [...accounts].sort((a, b) => a.position - b.position);
+}
+
+/** The names in the order after moving `name` one place up (-1) or down (+1); null when it cannot move that way. */
+export function movedOrder(accounts: RpcAccount[], name: string, step: -1 | 1): string[] | null {
+  const names = orderedAccounts(accounts).map((account) => account.name);
+  const from = names.indexOf(name);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= names.length) return null;
+  names.splice(to, 0, ...names.splice(from, 1));
+  return names;
+}
+
+/** The account that takes the requests now; null while none does or when `active` names none of the accounts. */
+export function activeAccount(data: RpcAccounts): RpcAccount | null {
+  return data.accounts.find((account) => account.name === data.active) ?? null;
 }
 
 /**
@@ -65,15 +72,43 @@ export function orderedAccounts(accounts: RpcAccount[]): RpcAccount[] {
  * account configured at all the RPC is simply not set up, which is not a hold.
  */
 export function isCaptureHeld(data: RpcAccounts): boolean {
-  return data.active == null && data.accounts.some((account) => account.configured);
+  return data.active == null && data.accounts.length > 0;
 }
 
 /**
- * Whether an account has credits but is not used yet. With no active account that is a backup still waiting for
- * its one-time mainnet check: the backend offers it only after that check has passed.
+ * Whether an account has credits but is not used yet. With no active account that is an account still waiting for
+ * its one-time mainnet check (an imported one): the backend offers it only once that check has passed.
  */
 export function awaitsNetworkCheck(data: RpcAccounts): boolean {
   return data.active == null && data.accounts.some((account) => account.state === 'STANDBY');
+}
+
+/**
+ * Which accounts the credits total covers: "all 4 accounts", or "2 of 4 accounts; not counted: 1 on the wrong network,
+ * 1 without a balance read" (the backend's totals rule). Null with no account.
+ */
+export function totalsNote(data: RpcAccounts): string | null {
+  const configured = data.accounts.length;
+  if (configured === 0) return null;
+  const counted = data.totals.accountsCounted;
+  const head =
+    counted === configured
+      ? configured === 1
+        ? 'one account'
+        : `all ${formatCount(configured)} accounts`
+      : `${formatCount(counted)} of ${formatCount(configured)} accounts`;
+  if (counted === configured) return head;
+  const wrongNetwork = data.accounts.filter((a) => a.state === 'WRONG_NETWORK').length;
+  const unreadable = data.accounts.filter((a) => a.state === 'UNREADABLE').length;
+  const unread = data.accounts.filter(
+    (a) => a.state !== 'WRONG_NETWORK' && a.state !== 'UNREADABLE' && a.creditsRemaining == null,
+  ).length;
+  const left = [
+    wrongNetwork > 0 ? `${formatCount(wrongNetwork)} on the wrong network` : null,
+    unreadable > 0 ? `${formatCount(unreadable)} unreadable` : null,
+    unread > 0 ? `${formatCount(unread)} without a balance read` : null,
+  ].filter(Boolean);
+  return left.length > 0 ? `${head}; not counted: ${left.join(', ')}` : head;
 }
 
 /** Credits left as a share of the limit, 0 to 1; null without both figures or without a limit. */
@@ -101,13 +136,13 @@ function shareLeftText(share: number): string {
 }
 
 /**
- * The credits line under the figure: the share left, a low mark in words, and the credits used. An account with
- * nothing left says only what it used: the figure and the chip already say it is empty.
+ * The line under the credits left: the share of the limit, and a low mark in words. An account with nothing left says
+ * nothing more: the figure and the chip already say it is empty.
  */
 export function creditsNote(
-  account: Pick<RpcAccount, 'creditsRemaining' | 'creditsUsed' | 'creditsLimit'>,
+  account: Pick<RpcAccount, 'creditsRemaining' | 'creditsLimit'>,
 ): string {
-  const { creditsRemaining: remaining, creditsUsed: used, creditsLimit: limit } = account;
+  const { creditsRemaining: remaining, creditsLimit: limit } = account;
   const parts: string[] = [];
   const share = creditsShare(remaining, limit);
   if (remaining != null && limit != null && limit > 0 && remaining > limit)
@@ -115,7 +150,6 @@ export function creditsNote(
   else if (share != null && share > 0) parts.push(shareLeftText(share));
   if (remaining !== 0 && isLowBalance(remaining, limit))
     parts.push(`low: under ${LOW_BALANCE_PERCENT}%`);
-  if (used != null) parts.push(`${formatCount(used)} used this cycle`);
   return parts.join(' · ');
 }
 

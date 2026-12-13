@@ -1,5 +1,6 @@
 package com.trenching.bot.console.automation
 
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import com.trenching.bot.apiusage.ApiUsageReports
 import com.trenching.bot.console.application.ConsoleConfigValidator
 import com.trenching.bot.console.automation.application.AutomationDiscoveryService
@@ -41,7 +42,6 @@ import com.trenching.bot.console.automation.infrastructure.persistence.Automatio
 import com.trenching.bot.console.automation.infrastructure.persistence.AutomationWatermarkRepository
 import com.trenching.bot.console.automation.mapper.AutomationRecordMapper
 import com.trenching.bot.console.automation.mapper.AutomationVariationMapper
-import com.trenching.bot.console.config.SolanaRpcProperties
 import com.trenching.bot.papertrading.PaperOrderStore
 import com.trenching.bot.portfolio.PositionStore
 import com.trenching.bot.strategy.TradeIntentStore
@@ -181,7 +181,7 @@ abstract class AutomationDatabaseTest {
         AutomationDiscoveryService(lookup, discoveryTransaction, properties, runtime, itemLog, clock)
 
     protected fun query(properties: AutomationProperties, clock: Clock, usage: ApiUsageReports = ApiUsageReports { _, _ -> error("unused") }): AutomationQueryService =
-        AutomationQueryService(sessions, items, sweepRuns, itemEvents, watermarks, backfills, records, sessionRows(properties), itemViews(properties), properties, runtime, usage, SolanaRpcProperties(), clock)
+        AutomationQueryService(sessions, items, sweepRuns, itemEvents, watermarks, backfills, records, sessionRows(properties), itemViews(properties), properties, runtime, usage, RpcAvailability.fixed(false), clock)
 
     protected fun itemViews(properties: AutomationProperties): AutomationItemViews = AutomationItemViews(backfills, records, properties)
 

@@ -1,10 +1,11 @@
 package com.trenching.bot.console.capture
 
 import com.trenching.bot.console.domain.Recommendation
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 
 /** What the new-capture form starts from: defaults, suggested and recent wallets, and setup recommendations. */
-class CaptureSetupService(private val store: CaptureFileStore, private val rpcConfigured: Boolean, private val ratesConfigured: Boolean, private val suggestedWallets: CaptureSuggestedWallets) {
-    fun config(): CaptureConfigView = CaptureDefaults.config(rpcConfigured, ratesConfigured, suggestedWallets, recentWallets())
+class CaptureSetupService(private val store: CaptureFileStore, private val rpc: RpcAvailability, private val ratesConfigured: Boolean, private val suggestedWallets: CaptureSuggestedWallets) {
+    fun config(): CaptureConfigView = CaptureDefaults.config(rpc.configured(), ratesConfigured, suggestedWallets, recentWallets())
 
     /** Blank parameters are treated as not chosen yet. */
     fun recommendations(wallet: String?, scope: String?, mint: String?): List<Recommendation> = CaptureRecommendations.of(

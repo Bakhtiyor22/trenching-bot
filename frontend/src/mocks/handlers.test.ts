@@ -25,6 +25,9 @@ import {
 } from './automationFixtures';
 import { resetAutomationMocks } from './automationHandlers';
 import { RPC_ACCOUNT_SCENARIOS, rpcAccountsFixture } from './rpcAccountFixtures';
+import { MOCK_DEVNET_KEY, MOCK_REFUSED_KEY } from './rpcAccountHandlers';
+import { createHandlers } from './handlers';
+import { server } from './server';
 import { variationConfigRequest } from '../features/automation/automationModel';
 import { formValuesFrom } from '../features/runs/runForm';
 import { setupApi } from '../api/setup';
@@ -682,28 +685,47 @@ describe('mock POST /api/solana/address-check', () => {
   });
 });
 
-describe('mock GET /api/solana/accounts', () => {
+describe('mock /api/solana/accounts', () => {
   const FIELDS = [
+    'addedAt',
     'balanceCheckedAt',
     'balanceProblem',
-    'configured',
     'creditsLimit',
     'creditsRemaining',
     'creditsUsed',
     'cycleEndsOn',
     'host',
+    'keyHint',
     'name',
     'outOfCreditsSince',
     'plan',
+    'position',
+    'projectName',
     'state',
   ];
+  const KEY = 'mock-key-0123456789abcd';
+  const add = (projectName: string, apiKey = KEY, projectId = `proj-${projectName}`) =>
+    api.addRpcAccount({ projectName, projectId, apiKey });
+  const configured = () => server.use(...createHandlers({ solanaConfigured: true }));
 
-  it('answers both accounts as not configured without an RPC, with no account active', async () => {
+  it('answers no accounts without an RPC, with no account active and nothing counted', async () => {
     const answer = await api.solanaAccounts();
-    expect(answer.active).toBeNull();
-    expect(answer.accounts.map((a) => [a.name, a.configured, a.state])).toEqual([
-      ['primary', false, 'NOT_CONFIGURED'],
-      ['backup', false, 'NOT_CONFIGURED'],
+    expect(answer).toEqual({
+      active: null,
+      accounts: [],
+      totals: { creditsRemaining: 0, creditsLimit: 0, accountsCounted: 0 },
+      canEdit: true,
+    });
+  });
+
+  it('answers four accounts in mixed states once an RPC is configured', async () => {
+    configured();
+    const answer = await api.solanaAccounts();
+    expect(answer.accounts.map((a) => [a.position, a.name, a.state])).toEqual([
+      [1, 'account-1', 'OUT_OF_CREDITS'],
+      [2, 'account-2', 'ACTIVE'],
+      [3, 'account-5', 'WRONG_NETWORK'],
+      [4, 'account-3', 'STANDBY'],
     ]);
   });
 
@@ -711,19 +733,140 @@ describe('mock GET /api/solana/accounts', () => {
     'keeps the contract of RpcAccountsResponse in the %s state',
     (scenario) => {
       const answer = rpcAccountsFixture(scenario);
-      // Exactly the DTO's fields: never a URL, a key or a project id.
+      expect(Object.keys(answer).sort()).toEqual(['accounts', 'active', 'canEdit', 'totals']);
+      // Exactly the DTO's fields: never an endpoint, a key or a project id.
       for (const account of answer.accounts) expect(Object.keys(account).sort()).toEqual(FIELDS);
       expect(JSON.stringify(answer)).not.toMatch(/https?:|api-key/i);
+      // Positions 1 to n without gaps, in list order; names are account-<id>.
+      expect(answer.accounts.map((a) => a.position)).toEqual(
+        answer.accounts.map((_, index) => index + 1),
+      );
+      for (const account of answer.accounts) {
+        expect(account.name).toMatch(/^account-\d+$/);
+        expect(account.projectName.length).toBeGreaterThan(0);
+        expect(account.keyHint.length === 0 || account.keyHint.length === 4).toBe(true);
+      }
       // `active` names the one account whose state is ACTIVE, or is null when there is none.
       const active = answer.accounts.filter((a) => a.state === 'ACTIVE').map((a) => a.name);
       expect(active).toEqual(answer.active ? [answer.active] : []);
       for (const account of answer.accounts) {
-        expect(account.configured).toBe(account.state !== 'NOT_CONFIGURED');
         // An account that is out of credits says since when; no other state does.
         expect(account.outOfCreditsSince != null).toBe(account.state === 'OUT_OF_CREDITS');
       }
+      // Totals: accounts with a balance read that are on mainnet and readable.
+      const counted = answer.accounts.filter(
+        (a) =>
+          a.creditsRemaining != null && a.state !== 'WRONG_NETWORK' && a.state !== 'UNREADABLE',
+      );
+      expect(answer.totals).toEqual({
+        creditsRemaining: counted.reduce((sum, a) => sum + (a.creditsRemaining ?? 0), 0),
+        creditsLimit: counted.reduce((sum, a) => sum + (a.creditsLimit ?? 0), 0),
+        accountsCounted: counted.length,
+      });
     },
   );
+
+  it('adds an account last with a new id and the last four characters of its key only', async () => {
+    configured();
+    const added = await add('Night shift');
+    expect(added).toMatchObject({
+      name: 'account-6',
+      position: 5,
+      projectName: 'Night shift',
+      keyHint: 'abcd',
+      state: 'STANDBY',
+    });
+    expect(JSON.stringify(await api.solanaAccounts())).not.toContain(KEY);
+    // The same key, the same name in another case, or the same project again are refused.
+    await expect(add('Other', KEY, 'proj-other')).rejects.toMatchObject({
+      status: 409,
+      code: 'ACCOUNT_KEY_TAKEN',
+    });
+    await expect(add('night SHIFT', 'mock-key-zzzzzzzzzzzz')).rejects.toMatchObject({
+      code: 'ACCOUNT_NAME_TAKEN',
+      fields: { projectName: 'taken' },
+    });
+    await expect(add('Third', 'mock-key-yyyyyyyyyyyy', 'proj-Night shift')).rejects.toMatchObject({
+      code: 'ACCOUNT_PROJECT_TAKEN',
+    });
+  });
+
+  it('refuses an add the way Helius and the backend would', async () => {
+    configured();
+    await expect(add('A', MOCK_REFUSED_KEY)).rejects.toMatchObject({
+      status: 422,
+      code: 'ACCOUNT_KEY_REFUSED',
+    });
+    await expect(add('B', MOCK_DEVNET_KEY)).rejects.toMatchObject({
+      status: 422,
+      code: 'ACCOUNT_WRONG_NETWORK',
+    });
+    await expect(add('C', 'short')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION',
+      fields: { apiKey: expect.stringContaining('16 to 128') },
+    });
+    expect((await api.solanaAccounts()).accounts).toHaveLength(4);
+  });
+
+  it('refuses every change while the server has no secrets key', async () => {
+    server.use(...createHandlers({ solanaConfigured: true, rpcAccounts: 'read-only' }));
+    expect((await api.solanaAccounts()).canEdit).toBe(false);
+    await expect(add('Night shift')).rejects.toMatchObject({
+      status: 503,
+      code: 'SECRETS_KEY_NOT_CONFIGURED',
+    });
+    await expect(api.removeRpcAccount('account-1')).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('refuses a 21st account', async () => {
+    server.use(...createHandlers({ solanaConfigured: true, rpcAccounts: 'full' }));
+    await expect(add('One more')).rejects.toMatchObject({
+      status: 409,
+      code: 'ACCOUNT_LIMIT_REACHED',
+    });
+  });
+
+  it('renames, reorders and removes, keeping positions without gaps', async () => {
+    configured();
+    expect(await api.renameRpcAccount('account-3', 'Spare two')).toMatchObject({
+      projectName: 'Spare two',
+    });
+    await expect(api.renameRpcAccount('account-3', 'research')).rejects.toMatchObject({
+      status: 409,
+      code: 'ACCOUNT_NAME_TAKEN',
+    });
+    await expect(api.renameRpcAccount('account-9', 'X')).rejects.toMatchObject({ status: 404 });
+
+    const reordered = await api.reorderRpcAccounts([
+      'account-3',
+      'account-1',
+      'account-2',
+      'account-5',
+    ]);
+    expect(reordered.accounts.map((a) => [a.position, a.name])).toEqual([
+      [1, 'account-3'],
+      [2, 'account-1'],
+      [3, 'account-2'],
+      [4, 'account-5'],
+    ]);
+    // The first account with credits takes over.
+    expect(reordered.active).toBe('account-3');
+    await expect(
+      api.reorderRpcAccounts(['account-3', 'account-3', 'account-2', 'account-5']),
+    ).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_ORDER_MISMATCH' });
+
+    await api.removeRpcAccount('account-3');
+    const after = await api.solanaAccounts();
+    expect(after.accounts.map((a) => [a.position, a.name])).toEqual([
+      [1, 'account-1'],
+      [2, 'account-2'],
+      [3, 'account-5'],
+    ]);
+    expect(after.active).toBe('account-2');
+    // Removing it again is already done.
+    await expect(api.removeRpcAccount('account-3')).resolves.toBeUndefined();
+  });
 });
 
 describe('mock variation endpoints', () => {

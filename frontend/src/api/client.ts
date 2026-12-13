@@ -127,6 +127,23 @@ export function postJson<T>(url: string, body?: unknown): Promise<T> {
   });
 }
 
+/** A JSON body sent with `method`, answered with JSON (or nothing). */
+function sendJson<T>(method: 'PATCH' | 'PUT', url: string, body: unknown): Promise<T> {
+  return request<T>(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function patchJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson<T>('PATCH', url, body);
+}
+
+export function putJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson<T>('PUT', url, body);
+}
+
 /** A POST answered 201 when it created something and 200 when it repeated an earlier request. */
 export async function postJsonCreated<T>(
   url: string,

@@ -17,8 +17,21 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAutomationDays, useAutomationStatus } from '../../api/automation';
 import { ApiError } from '../../api/client';
-import { DASHBOARD_POLL_MS, useDashboard, useDatasets, useSolanaStatus } from '../../api/queries';
-import type { Dashboard, Dataset, Gauges, RecentRun, SolanaStatus } from '../../api/types';
+import {
+  DASHBOARD_POLL_MS,
+  useDashboard,
+  useDatasets,
+  useSolanaAccounts,
+  useSolanaStatus,
+} from '../../api/queries';
+import type {
+  Dashboard,
+  Dataset,
+  Gauges,
+  RecentRun,
+  RpcAccount,
+  SolanaStatus,
+} from '../../api/types';
 import { Chart } from '../../components/Chart';
 import { Pnl, Timestamp } from '../../components/DisplayValues';
 import { Meter } from '../../components/Meter';
@@ -47,6 +60,16 @@ import {
   statusText,
 } from '../automation/automationModel';
 import { VariationLabel } from '../automation/AutomationShared';
+import { LiveCue } from '../captures/CaptureShared';
+import { CreditsTotal, CycleEnd } from '../solana/RpcAccountParts';
+import { useNow } from '../solana/useNow';
+import { CreditsHoldAlert } from '../solana/RpcCreditsHold';
+import {
+  accountStateChip,
+  isLowBalance,
+  orderedAccounts,
+  keyHintLabel,
+} from '../solana/rpcAccounts';
 import { clusterLabel, outcomeLabel, outcomeTone } from '../solana/solanaOutcome';
 import {
   cumulativePnlOption,
@@ -92,7 +115,7 @@ function solanaHealth(status: SolanaStatus | undefined, error: boolean) {
     return {
       status: 'Not configured',
       tone: 'neutral' as HealthTone,
-      detail: 'Set SOLANA_RPC_URL to enable',
+      detail: 'add an RPC account to enable',
     };
   }
   const check = status.lastCheck;
@@ -623,6 +646,135 @@ function AutomationSummary() {
   );
 }
 
+/** One account as a dense row: name, state, credits used of the limit, credits left and the cycle end. */
+function RpcAccountRow({ account, now }: { account: RpcAccount; now: number }) {
+  const title = account.projectName;
+  const hint = keyHintLabel(account.keyHint);
+  const chip = accountStateChip(account.state);
+  const { creditsUsed: used, creditsRemaining: remaining, creditsLimit: limit } = account;
+  const low = remaining != null && remaining > 0 && isLowBalance(remaining, limit);
+  return (
+    <Table.Tr>
+      <Table.Th scope="row" className="automation-sticky" fw={400}>
+        <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+          {title}
+        </Text>
+        {(hint || account.balanceProblem) && (
+          <Text size="xs" c="dimmed">
+            {[hint, account.balanceProblem ? 'balance not read' : null].filter(Boolean).join(' · ')}
+          </Text>
+        )}
+      </Table.Th>
+      <Table.Td>
+        <StatusChip tone={chip.tone} glyph={chip.glyph}>
+          {chip.label}
+        </StatusChip>
+      </Table.Td>
+      <Table.Td>
+        {used == null ? (
+          <Text size="sm" c="dimmed">
+            —
+          </Text>
+        ) : (
+          <Stack gap={4}>
+            <Text size="xs" ff="monospace">
+              {formatCount(used)}
+              {limit != null && (
+                <Text span inherit c="dimmed">
+                  {' '}
+                  / {formatCount(limit)}
+                </Text>
+              )}
+            </Text>
+            {limit != null && limit > 0 && (
+              <Meter
+                label={`${title}: credits used of the limit`}
+                value={used}
+                max={limit}
+                color={low || remaining === 0 ? 'var(--console-rejected)' : 'var(--console-info)'}
+              />
+            )}
+          </Stack>
+        )}
+      </Table.Td>
+      <Table.Td ta="right">
+        <Text size="sm" ff="monospace" c={remaining == null ? 'dimmed' : undefined}>
+          <Flash watch={remaining}>{remaining == null ? '—' : formatCount(remaining)}</Flash>
+        </Text>
+        {low && (
+          <Text size="xs" c="orange">
+            low
+          </Text>
+        )}
+      </Table.Td>
+      <Table.Td>
+        <CycleEnd day={account.cycleEndsOn} now={now} />
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
+/**
+ * Each RPC account's credits this cycle, in the order the bot uses them, with the credits left across all of them.
+ * Read from `GET /api/solana/accounts` on that query's own poll, not the dashboard's; it opens the Solana page.
+ */
+function RpcAccountsPanel() {
+  const accounts = useSolanaAccounts();
+  const now = useNow();
+  return (
+    <Section
+      title="RPC accounts"
+      hint="Each Helius account's credits this cycle, in the order the bot uses them. The bot moves to the next account when the one in use runs out. Credits are read about every 15 minutes."
+      actions={
+        <Stack gap={4} align="flex-end">
+          <Anchor component={Link} to={paths.accounts} size="sm">
+            Accounts page
+          </Anchor>
+          <LiveCue active={accounts.data !== undefined && !accounts.isError} />
+        </Stack>
+      }
+    >
+      <QueryView
+        query={accounts}
+        loadingLabel="Loading RPC accounts…"
+        errorTitle="Could not load the RPC accounts"
+      >
+        {(data) =>
+          data.accounts.length === 0 ? (
+            <EmptyState
+              title="No RPC account is set up"
+              description="Capture needs at least one Helius RPC account. Add one on the Accounts page."
+            />
+          ) : (
+            <Stack gap="sm">
+              <CreditsHoldAlert data={data} />
+              <CreditsTotal data={data} />
+              <ScrollArea type="auto">
+                <Table miw={640} verticalSpacing="xs" aria-label="RPC accounts">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th className="automation-sticky">Account</Table.Th>
+                      <Table.Th>State</Table.Th>
+                      <Table.Th>Used this cycle</Table.Th>
+                      <Table.Th ta="right">Left</Table.Th>
+                      <Table.Th>Cycle ends</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {orderedAccounts(data.accounts).map((account) => (
+                      <RpcAccountRow key={account.name} account={account} now={now} />
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </ScrollArea>
+            </Stack>
+          )
+        }
+      </QueryView>
+    </Section>
+  );
+}
+
 interface ActivityItem {
   key: string;
   at: string;
@@ -863,6 +1015,8 @@ function DashboardContent({ data }: { data: Dashboard }) {
         <ScenarioOutcomes data={data} />
         <AutomationSummary />
       </SimpleGrid>
+
+      <RpcAccountsPanel />
 
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
         <Activity recent={recent} />

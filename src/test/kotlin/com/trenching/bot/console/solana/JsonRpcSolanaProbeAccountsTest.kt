@@ -15,7 +15,7 @@ class JsonRpcSolanaProbeAccountsTest {
     private val rest = SolanaRestClients.create(Duration.ofSeconds(2), Duration.ofSeconds(2))
 
     private fun probe(endpoints: ScriptedRpcEndpoints) =
-        JsonRpcSolanaProbe(rest, SolanaRpcTestData.mapper, endpoints, primaryHost = "primary.example.test")
+        JsonRpcSolanaProbe(rest, SolanaRpcTestData.mapper, endpoints, fallbackHost = { "primary.example.test" })
 
     @Test
     fun `a check goes to the account the source names at that moment and follows a failover`() {

@@ -16,15 +16,21 @@ spring:
       resolve-lazily: true
 
 trenching:
+  # Seals the provider secrets stored in the database (32 random bytes in base64). Blank outside prod means accounts cannot be added; prod requires it.
+  secrets:
+    key: ${TRENCHING_SECRETS_KEY:}
   solana:
-    # Secret (may embed an API key): environment only; blank means not configured.
-    rpc-url: ${SOLANA_RPC_URL:}
-    # Optional second account, used while the primary is out of credits. Secret too; needs rpc-url and must differ from it.
-    backup-rpc-url: ${SOLANA_RPC_BACKUP_URL:}
-    # Each account's credits, read from the provider's admin API with the api-key of its RPC URL. A project id is private: environment only.
-    usage:
+    # The RPC accounts are stored in the database and managed on the console's Accounts page. Only the four variables below are read, once,
+    # to store the server's two current accounts when none was ever stored (README, Solana RPC accounts). They are secrets (the URLs embed
+    # an API key) and private: environment only. An added account's endpoint is built on helius-rpc-url.
+    helius-rpc-url: https://mainnet.helius-rpc.com
+    import:
+      primary-rpc-url: ${SOLANA_RPC_URL:}
+      backup-rpc-url: ${SOLANA_RPC_BACKUP_URL:}
       primary-project-id: ${HELIUS_PROJECT_ID:}
       backup-project-id: ${HELIUS_BACKUP_PROJECT_ID:}
+    # Each account's credits, read from the provider's admin API with the api-key of its RPC URL.
+    usage:
       # The key travels to base-url in a header: https, or http to localhost only.
       base-url: https://admin-api.helius.xyz
       refresh-interval: 15m

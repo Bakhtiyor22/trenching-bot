@@ -152,6 +152,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: 'accounts',
+        lazy: async () => ({
+          Component: (await import('./features/accounts/AccountsPage')).AccountsPage,
+        }),
+      },
+      {
         path: 'solana',
         lazy: async () => ({
           Component: (await import('./features/solana/SolanaPage')).SolanaPage,

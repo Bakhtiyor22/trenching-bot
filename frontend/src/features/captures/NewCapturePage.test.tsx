@@ -477,7 +477,9 @@ describe('capture design states', () => {
     const start = screen.getByRole('button', { name: 'Create and start wallet step' });
     expect(start).toBeDisabled();
     expect(start).toHaveAttribute('data-variant', 'filled');
-    expect(screen.getByText(/Configure SOLANA_RPC_URL for the backend/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/No RPC account is set up. Add one on the Accounts page/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create only' })).toHaveAttribute(
       'data-variant',
       'default',

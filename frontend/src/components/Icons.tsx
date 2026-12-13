@@ -202,6 +202,14 @@ export const IconSidebar = (p: IconProps) => (
   </Icon>
 );
 
+/** A key: the RPC accounts. */
+export const IconKey = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M10.85 12.15 19 4M15.5 7.5l2.5 2.5M18 5l2 2" />
+  </Icon>
+);
+
 export const IconRuns = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 19h16" />

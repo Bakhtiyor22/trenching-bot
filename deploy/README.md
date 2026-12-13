@@ -214,15 +214,21 @@ sudo nano /etc/trenching-bot/trenching-bot.env
 
 Write one `NAME=value` per line, no quotes and no spaces around `=`:
 
-- `SOLANA_RPC_URL` is your Helius RPC URL, copied from the PC's own configuration.
-- Optional, for a second Helius account the bot moves to when the first runs out of credits: `SOLANA_RPC_BACKUP_URL` is
-  that account's RPC URL (it needs `SOLANA_RPC_URL` and must differ from it, or the app does not start), and
-  `HELIUS_PROJECT_ID` and `HELIUS_BACKUP_PROJECT_ID` are the Helius project ids of the two accounts, from each
-  account's dashboard, which let the bot read each account's credits. Without a project id an account still fails over
-  but shows no balance. Both RPC URLs must be https (http only to localhost); a bad one stops the app starting and names
-  its variable. The backup is used only after the bot has read its genesis hash as mainnet, about 30 seconds after
-  start, so right after a restart on the backup capture holds until then; a backup on another network shows
-  `WRONG_NETWORK` on the Solana page and is never used. Credits left include prepaid credits.
+- `TRENCHING_SECRETS_KEY` (required) encrypts the Helius accounts the console stores. Generate it once on the server
+  with `openssl rand -base64 32` and paste the output; it must be 32 bytes in base64, or the app does not start (the
+  error names the property, never the value). Set it before the first deploy of the Accounts page. Keep it: a changed
+  or lost key makes the stored accounts `UNREADABLE`, and they have to be added again on the page.
+- Helius accounts are added, renamed, reordered and removed on the console's **Accounts** page (project name, project
+  id and API key; the key is checked with Helius, stored encrypted and never shown again). Changes are accepted only
+  from a browser on the server or through the SSH tunnel, never through the public preview tunnel. Nothing is set
+  here per account.
+- One-time import: on the first start with the Accounts page, while the accounts table has never held a row, the
+  bot imports `SOLANA_RPC_URL` with `HELIUS_PROJECT_ID` as "Account 1" and `SOLANA_RPC_BACKUP_URL` with
+  `HELIUS_BACKUP_PROJECT_ID` as "Account 2" (rename them on the page), so capture keeps running through the deploy.
+  It never runs again, even after you remove them. Once the Accounts page lists them, delete those four lines from this
+  file. The capture CLI commands on a PC still read `SOLANA_RPC_URL` from their own terminal. The earlier
+  `rpc_accounts` rows named `primary` and `backup` are no longer read; deleting them is optional:
+  `delete from rpc_accounts where name in ('primary','backup');`.
 - Optional, for the bot's own Telegram messages (buy results, scored days, account switches, low credits):
   `TELEGRAM_BOT_TOKEN` from BotFather and `TELEGRAM_CHAT_ID`. Set both or neither: one alone stops the app starting,
   and neither means no messages. This bot is separate from the Grafana contact point in step 14.7.

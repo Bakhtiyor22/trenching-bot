@@ -4,13 +4,10 @@ import com.trenching.bot.chaincapture.RpcEndpointRules
 import java.time.Duration
 
 /**
- * How the RPC accounts' credits are read (`trenching.solana.usage.*`). The project ids are private, so this is not a data class and
- * [toString] shows no value; a failed check names the property and never quotes a value. The API key travels to [baseUrl] in a header, so
+ * How the RPC accounts' credits are read (`trenching.solana.usage.*`). A failed check names the property and never quotes a value. The API key travels to [baseUrl] in a header, so
  * it must be https, or http to this machine only; it is stored trimmed.
  */
 class SolanaUsageProperties(
-    val primaryProjectId: String? = null,
-    val backupProjectId: String? = null,
     baseUrl: String = DEFAULT_BASE_URL,
     val refreshInterval: Duration = Duration.ofMinutes(15),
     val lowBalancePercent: Int = 10,

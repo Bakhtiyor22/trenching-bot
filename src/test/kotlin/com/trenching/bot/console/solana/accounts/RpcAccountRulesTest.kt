@@ -5,7 +5,8 @@ import com.trenching.bot.console.solana.accounts.RpcAccountTestData.balance
 import com.trenching.bot.console.solana.accounts.domain.AccountNetwork
 import com.trenching.bot.console.solana.accounts.domain.BalanceProblem
 import com.trenching.bot.console.solana.accounts.domain.BalanceRead
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountName
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfigs
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountRules
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountState
 import kotlin.test.assertEquals
@@ -17,31 +18,31 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 class RpcAccountRulesTest {
-    private val fresh = RpcAccountState.fresh(RpcAccountName.PRIMARY, NOW)
+    private val fresh = RpcAccountState.fresh(RpcAccountKey(1), NOW)
     private val later = NOW.plusSeconds(900)
 
     @Test
-    fun `the first configured account with credits is active and the primary wins when both have`() {
+    fun `the first configured account with credits is active and the lowest slot wins when both have`() {
         val configs = RpcAccountTestData.both()
-        val states = mapOf(RpcAccountName.PRIMARY to fresh, RpcAccountName.BACKUP to RpcAccountState.fresh(RpcAccountName.BACKUP, NOW))
+        val states = mapOf(RpcAccountKey(1) to fresh, RpcAccountKey(2) to RpcAccountState.fresh(RpcAccountKey(2), NOW))
 
-        val mainnet = RpcAccountName.entries.associateWith { AccountNetwork.MAINNET }
+        val mainnet = configs.configured.associate { it.key to AccountNetwork.MAINNET }
 
-        assertEquals(RpcAccountName.PRIMARY, RpcAccountRules.active(configs, states, mainnet))
-        assertEquals(RpcAccountName.BACKUP, RpcAccountRules.active(configs, states + (RpcAccountName.PRIMARY to fresh.copy(outOfCreditsSince = NOW)), mainnet))
+        assertEquals(RpcAccountKey(1), RpcAccountRules.active(configs, states, mainnet))
+        assertEquals(RpcAccountKey(2), RpcAccountRules.active(configs, states + (RpcAccountKey(1) to fresh.copy(outOfCreditsSince = NOW)), mainnet))
         assertNull(RpcAccountRules.active(configs, states.mapValues { it.value.copy(outOfCreditsSince = NOW) }, mainnet))
     }
 
     @Test
-    fun `a backup that is not verified as mainnet is never active, though it has credits`() {
+    fun `an account that is not verified as mainnet is never active, though it has credits`() {
         val configs = RpcAccountTestData.both()
-        val states = mapOf(RpcAccountName.PRIMARY to fresh.copy(outOfCreditsSince = NOW), RpcAccountName.BACKUP to RpcAccountState.fresh(RpcAccountName.BACKUP, NOW))
-        val networks = mapOf(RpcAccountName.PRIMARY to AccountNetwork.MAINNET, RpcAccountName.BACKUP to AccountNetwork.UNVERIFIED)
+        val states = mapOf(RpcAccountKey(1) to fresh.copy(outOfCreditsSince = NOW), RpcAccountKey(2) to RpcAccountState.fresh(RpcAccountKey(2), NOW))
+        val networks = mapOf(RpcAccountKey(1) to AccountNetwork.MAINNET, RpcAccountKey(2) to AccountNetwork.UNVERIFIED)
 
         assertNull(RpcAccountRules.active(configs, states, networks))
-        assertNull(RpcAccountRules.active(configs, states, networks + (RpcAccountName.BACKUP to AccountNetwork.WRONG_NETWORK)))
-        assertEquals(RpcAccountName.BACKUP, RpcAccountRules.withCredits(configs, states))
-        assertEquals(RpcAccountName.BACKUP, RpcAccountRules.active(configs, states, networks + (RpcAccountName.BACKUP to AccountNetwork.MAINNET)))
+        assertNull(RpcAccountRules.active(configs, states, networks + (RpcAccountKey(2) to AccountNetwork.WRONG_NETWORK)))
+        assertEquals(RpcAccountKey(2), RpcAccountRules.withCredits(configs, states))
+        assertEquals(RpcAccountKey(2), RpcAccountRules.active(configs, states, networks + (RpcAccountKey(2) to AccountNetwork.MAINNET)))
     }
 
     @Test
@@ -110,5 +111,48 @@ class RpcAccountRulesTest {
         assertEquals(fresh, RpcAccountRules.afterAnswer(fresh, later))
         assertFalse(RpcAccountRules.afterExhausted(fresh, later).hasCredits)
         assertEquals(NOW, RpcAccountRules.afterExhausted(fresh.copy(outOfCreditsSince = NOW), later).outOfCreditsSince)
+    }
+
+    private fun accounts(vararg slots: Int) = RpcAccountConfigs(slots.map { RpcAccountTestData.account(it.toLong()) })
+
+    private fun states(configs: RpcAccountConfigs, vararg out: Int) =
+        configs.configured.associate { it.key to RpcAccountState.fresh(it.key, NOW).copy(outOfCreditsSince = NOW.takeIf { _ -> it.key.id.toInt() in out }) }
+
+    private fun networks(configs: RpcAccountConfigs, vararg unverified: Int) =
+        configs.configured.associate { it.key to if (it.key.id.toInt() in unverified) AccountNetwork.UNVERIFIED else AccountNetwork.MAINNET }
+
+    @Test
+    fun `over three accounts the active one is the first in slot order with credits on mainnet`() {
+        val configs = accounts(1, 2, 3)
+
+        assertEquals(RpcAccountKey(1), RpcAccountRules.active(configs, states(configs), networks(configs)))
+        assertEquals(RpcAccountKey(2), RpcAccountRules.active(configs, states(configs, 1), networks(configs)))
+        assertEquals(RpcAccountKey(3), RpcAccountRules.active(configs, states(configs, 1, 2), networks(configs)))
+        assertNull(RpcAccountRules.active(configs, states(configs, 1, 2, 3), networks(configs)))
+        assertEquals(RpcAccountKey(1), RpcAccountRules.active(configs, states(configs, 2), networks(configs)), "an earlier account with credits is preferred again")
+    }
+
+    @Test
+    fun `an unverified account in the middle is skipped for the next one that is mainnet`() {
+        val configs = accounts(1, 2, 3)
+
+        assertEquals(RpcAccountKey(3), RpcAccountRules.active(configs, states(configs, 1), networks(configs, 2)))
+        assertEquals(RpcAccountKey(2), RpcAccountRules.withCredits(configs, states(configs, 1)))
+    }
+
+    @Test
+    fun `over six accounts with gaps only the configured slots count`() {
+        val configs = accounts(2, 3, 6)
+
+        assertEquals(RpcAccountKey(2), RpcAccountRules.active(configs, states(configs), networks(configs)))
+        assertEquals(RpcAccountKey(6), RpcAccountRules.active(configs, states(configs, 2, 3), networks(configs)))
+        assertNull(RpcAccountRules.active(configs, states(configs, 2, 3, 6), networks(configs)))
+        assertEquals(RpcAccountKey(6), RpcAccountRules.withCredits(configs, states(configs, 2, 3)))
+    }
+
+    @Test
+    fun `with no account configured nothing is active`() {
+        assertNull(RpcAccountRules.active(RpcAccountConfigs.NONE, emptyMap(), emptyMap()))
+        assertNull(RpcAccountRules.withCredits(RpcAccountConfigs.NONE, emptyMap()))
     }
 }

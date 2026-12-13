@@ -18,6 +18,9 @@ it (e.g. `telegram/model`, `telegram/repository`), not as a top-level package.
   logs or generated artifacts. Never inspect or print secret environment values,
   including `SOLANA_RPC_URL`.
 - Never log secrets, tokens, or PII.
+- Provider credentials typed into the console are stored encrypted with
+  `TRENCHING_SECRETS_KEY` and never returned or logged; agents never read them
+  (see [the ADR](docs/adr/20261210-console-managed-rpc-accounts.md)).
 - Ask the user to configure needed variables locally. Ask only for variable names
   or whether they are configured, never secret values. Application code may
   consume environment configuration without exposing its contents to the agent.

@@ -4,7 +4,7 @@ import com.trenching.bot.console.solana.accounts.application.RpcAccountRefresh
 import java.util.concurrent.TimeUnit
 import org.springframework.scheduling.annotation.Scheduled
 
-/** The balance refresh's timed trigger; the first run is half a minute after startup, so balances and the backup's network check appear soon, and runs never overlap. */
+/** The balance refresh's timed trigger; the first run is half a minute after startup, so balances and the other accounts' network checks appear soon, and runs never overlap. */
 class RpcAccountRefreshScheduler(private val refresh: RpcAccountRefresh) {
     @Scheduled(fixedDelayString = REFRESH_INTERVAL, initialDelay = INITIAL_DELAY_SECONDS, timeUnit = TimeUnit.SECONDS)
     fun refreshBalances() {

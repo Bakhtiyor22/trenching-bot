@@ -145,13 +145,13 @@ class WalletControllerTest {
     }
 
     @Test
-    fun `an unconfigured RPC is a 409 RPC_NOT_CONFIGURED naming only the variable`() {
+    fun `an unconfigured RPC is a 409 RPC_NOT_CONFIGURED pointing to the Accounts page`() {
         val lookup = WalletActivityLookups.create(TestSettings(endpoint = null), json, clock, null, recorder, RpcLimiterRegistry())
 
         val body = body(mvc(lookup), "/api/wallets/${DECU.value}/activity", 409)
 
         assertEquals("RPC_NOT_CONFIGURED", body["code"].asString())
-        assertTrue("SOLANA_RPC_URL" in body["message"].asString())
+        assertTrue("Accounts page" in body["message"].asString())
         assertEquals(listOf("code", "message", "fields"), body.propertyNames().toList())
     }
 

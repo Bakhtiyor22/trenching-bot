@@ -1,5 +1,6 @@
 package com.trenching.bot.console.api
 
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import com.trenching.bot.common.PageResult
 import com.trenching.bot.console.api.dto.CaptureCreateRequest
 import com.trenching.bot.console.api.dto.CaptureRenameRequest
@@ -52,7 +53,7 @@ class CaptureControllerTest {
     private fun controller(fixture: CaptureConsoleFixture, ratesConfigured: Boolean = false): CaptureController {
         val mapper = CaptureResponseMapperImpl()
         val cases = CaptureCaseService(fixture.store, fixture.workflow, mapper, DatasetResponseMapperImpl(), UnusedCatalog, fixture.clock, ManualExecutor())
-        return CaptureController(fixture.sessions, CaptureSetupService(fixture.store, false, ratesConfigured, decu), fixture.operations, cases,
+        return CaptureController(fixture.sessions, CaptureSetupService(fixture.store, RpcAvailability.fixed(false), ratesConfigured, decu), fixture.operations, cases,
             CaptureCatalogService(fixture.store, fixture.operations, UnusedCatalog), mapper, DatasetResponseMapperImpl(), RecommendationResponseMapperImpl())
     }
 

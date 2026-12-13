@@ -38,6 +38,8 @@ Full detail: `references/strict-rules.md` Sections A–D, read as step 1 below.
 - **Read-only toward Solana.** Never build, sign or send a transaction; never create, read or handle
   a keypair, private key or seed phrase.
 - **Secrets only from the environment.** Never read, write or quote `.env`, `*secret*` or key files.
+  Provider credentials typed into the console are stored encrypted with `TRENCHING_SECRETS_KEY` and
+  never returned or logged; agents never read them.
   Never put a token, API key, password or key-bearing RPC URL in code, YAML, fixtures, tests, docs or
   logs.
 - **No live providers.** Do not call Solana RPC, market-data vendors or Telegram from scratch code,

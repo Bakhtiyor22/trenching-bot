@@ -27,8 +27,15 @@ trenching:
     telegram:
       bot-token: ""
       chat-id: ""
+  secrets:
+    key: ""
   solana:
-    backup-rpc-url: ""
+    # Nothing listens on port 1, so a test that forgets its fake fails instead of reaching Helius.
+    helius-rpc-url: http://127.0.0.1:1
     usage:
+      base-url: http://127.0.0.1:1
+    import:
+      primary-rpc-url: ""
+      backup-rpc-url: ""
       primary-project-id: ""
       backup-project-id: ""

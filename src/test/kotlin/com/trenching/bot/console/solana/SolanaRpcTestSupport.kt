@@ -2,6 +2,11 @@ package com.trenching.bot.console.solana
 
 import com.sun.net.httpserver.HttpServer
 import com.trenching.bot.console.config.SolanaRpcProperties
+import com.trenching.bot.console.solana.accounts.application.RpcAccountDirectory
+import com.trenching.bot.console.solana.accounts.directory
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfig
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfigs
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
@@ -51,8 +56,13 @@ object SolanaRpcTestData {
         expectCall(rpcMethod).andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
     }
 
-    fun properties(rpcUrl: String?, readTimeout: Duration = Duration.ofSeconds(10)) =
-        SolanaRpcProperties(rpcUrl = rpcUrl, readTimeout = readTimeout)
+    fun properties(readTimeout: Duration = Duration.ofSeconds(10)) = SolanaRpcProperties(readTimeout = readTimeout)
+
+    /** A directory whose one account, trusted as mainnet, sends to [url]. */
+    fun directoryAt(url: String): RpcAccountDirectory {
+        val host = requireNotNull(SolanaRpcEndpoint.from(url)) { "a test url" }.host
+        return directory(RpcAccountConfigs(listOf(RpcAccountConfig(RpcAccountKey(1), 1, url, host, null, "Account 1", "", java.time.Instant.EPOCH))))
+    }
 }
 
 class MutableClock(private var now: Instant) : Clock() {

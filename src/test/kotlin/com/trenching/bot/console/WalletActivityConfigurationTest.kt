@@ -5,7 +5,6 @@ import com.trenching.bot.chaincapture.RpcEndpointSource
 import com.trenching.bot.common.WalletAddress
 import com.trenching.bot.config.SimulationClock
 import com.trenching.bot.console.application.WalletActivityConsoleService
-import com.trenching.bot.console.config.SolanaRpcProperties
 import com.trenching.bot.console.config.WalletActivityConfiguration
 import com.trenching.bot.console.domain.WalletActivityUnavailableException
 import com.trenching.bot.walletactivity.WalletActivityLookup
@@ -29,7 +28,6 @@ class WalletActivityConfigurationTest {
         .withBean(ObjectMapper::class.java, Supplier { JsonMapper.builder().build() })
         .withBean(ApiUsageRecorder::class.java, Supplier { ApiUsageRecorder.NONE })
         .withBean(SimulationClock.NAME, Clock::class.java, Supplier { Clock.fixed(Instant.parse("2026-10-17T00:00:00Z"), ZoneOffset.UTC) })
-        .withBean(SolanaRpcProperties::class.java, Supplier { SolanaRpcProperties() })
         .withBean(RpcEndpointSource::class.java, Supplier { RpcEndpointSource.fixed(null) })
         .withBean(WalletHistoryCaptureProperties::class.java, Supplier { WalletHistoryCaptureProperties() })
 

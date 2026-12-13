@@ -59,7 +59,8 @@ Non-negotiable, partly enforced by `.claude/settings.json`. Full detail is in
   handle a keypair, seed phrase or private key.
 - **Secrets only from the environment.** `.env`, keypair files and `*secret*` files are never read,
   written or quoted. No real token, API key or RPC URL with an embedded key in any file, fixture or
-  log.
+  log. Provider credentials typed into the console are stored encrypted with
+  `TRENCHING_SECRETS_KEY` and never returned or logged; agents never read them.
 - **No live network in the default build.** Tests run offline except for the Testcontainers image.
 - **Never change git state** unless the user asks. Read-only `git status/diff/log/show` is fine.
 

@@ -104,8 +104,8 @@ export function ProviderErrorState({
   const code = error instanceof ApiError ? error.code : 'PROVIDER_UNAVAILABLE';
   const copy: Record<string, { title: string; body: string }> = {
     RPC_NOT_CONFIGURED: {
-      title: 'Solana RPC is not set up',
-      body: 'Set the SOLANA_RPC_URL environment variable for the backend process and restart it. Its value is never shown here.',
+      title: 'No RPC account is set up',
+      body: 'Add a Helius account on the Accounts page; the bot reads Solana through it.',
     },
     PROVIDER_RATE_LIMITED: {
       title: 'The provider is busy (rate limited)',

@@ -115,7 +115,7 @@ class JsonRpcSolanaProbeTest {
     fun `reports an http server error as unavailable`() {
         server.expectCall("getHealth").andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE))
 
-        assertEquals(ProbeOutcome.Unavailable("HTTP 503"), probe.check())
+        assertEquals(ProbeOutcome.Unavailable("HTTP 503", 503), probe.check())
     }
 
     @Test
@@ -141,7 +141,7 @@ class JsonRpcSolanaProbeTest {
         FakeSolanaRpcServer.start().use { rpc ->
             rpc.hangUntilClosed()
             val realProbe = SolanaProbeConfiguration().solanaProbe(
-                properties(rpc.url(), readTimeout = Duration.ofMillis(300)), mapper, ApiUsageRecorder.NONE, RpcEndpointSource.fixed(rpc.url()))
+                properties(readTimeout = Duration.ofMillis(300)), mapper, ApiUsageRecorder.NONE, SolanaRpcTestData.directoryAt(rpc.url()))
 
             assertEquals(ProbeOutcome.Timeout, realProbe.check())
             assertEquals(1, rpc.requestCount)
@@ -161,7 +161,7 @@ class JsonRpcSolanaProbeTest {
         val refusedPort = ServerSocket(0).use { it.localPort }
         val refusedUrl = "http://127.0.0.1:$refusedPort/?api-key=$SECRET"
         val refused = SolanaProbeConfiguration()
-            .solanaProbe(properties(refusedUrl), mapper, ApiUsageRecorder.NONE, RpcEndpointSource.fixed(refusedUrl))
+            .solanaProbe(properties(), mapper, ApiUsageRecorder.NONE, SolanaRpcTestData.directoryAt(refusedUrl))
             .check()
 
         val rpcError = assertIs<ProbeOutcome.RpcError>(echoed)

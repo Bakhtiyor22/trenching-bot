@@ -35,7 +35,7 @@ class SolanaProbeServiceTest {
     private val ok = ProbeOutcome.Ok(latencyMs = 42, version = "3.0.6", slot = 412_345_678, cluster = SolanaCluster.DEVNET)
 
     private fun service(probe: FakeSolanaProbe) =
-        SolanaProbeService(probe, SolanaRpcTestData.properties(SolanaRpcTestData.RPC_URL), clock, meterRegistry)
+        SolanaProbeService(probe, SolanaRpcTestData.properties(), clock, meterRegistry)
 
     @Test
     fun `returns the cached result within the ttl without probing again`() {

@@ -25,12 +25,13 @@ describe('RPC credits hold notice', () => {
     expect(
       screen.getByText(/the automation keeps each buy at its step with no attempt charged/),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'See both accounts on the Solana page' }),
-    ).toHaveAttribute('href', '/solana');
+    expect(screen.getByRole('link', { name: 'See the accounts' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
   });
 
-  it.each<RpcAccountScenario>(['healthy', 'backup-active', 'no-backup', 'unconfigured'])(
+  it.each<RpcAccountScenario>(['healthy', 'mixed', 'single', 'unconfigured'])(
     'shows nothing while an account takes requests or none is set up (%s)',
     async (scenario) => {
       accountsAre(scenario);
@@ -65,7 +66,7 @@ describe('automation status alerts', () => {
   it('leave the credits out when no RPC is configured at all', async () => {
     accountsAre('all-out');
     renderPage(<StatusAlerts status={{ ...status, rpcConfigured: false }} />);
-    expect(await screen.findByText('No Solana RPC configured')).toBeInTheDocument();
+    expect(await screen.findByText('No RPC account yet')).toBeInTheDocument();
     expect(screen.queryByText(HOLD)).not.toBeInTheDocument();
   });
 });

@@ -96,6 +96,58 @@ class HttpSolanaReadRpcAccountsTest {
     }
 
     @Test
+    fun `one request crosses three accounts and ends on the third`() {
+        val hits = listOf(AtomicInteger(), AtomicInteger(), AtomicInteger())
+        LocalRpcServer { hits[0].incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply) }.use { a ->
+            LocalRpcServer { hits[1].incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply) }.use { b ->
+                LocalRpcServer { hits[2].incrementAndGet(); LocalRpcServer.reply(it, 200, GENESIS_REPLY) }.use { c ->
+                    val budget = budget()
+                    val endpoints = accounts(RpcEndpointTarget("account-1", a.endpoint), RpcEndpointTarget("account-2", b.endpoint), RpcEndpointTarget("account-3", c.endpoint))
+                    assertEquals("genesis", call(rpc(a.endpoint, endpoints, maxAttempts = 1), budget).asString())
+                    assertEquals(listOf(1, 1, 1), hits.map { it.get() })
+                    assertEquals(3, budget.requestsUsed)
+                }
+            }
+        }
+        assertEquals(listOf("account-1", "account-2"), exhaustedAccounts)
+        assertEquals(listOf(ApiCallOutcome.FAILED, ApiCallOutcome.FAILED, ApiCallOutcome.OK), calls.map { it.outcome })
+    }
+
+    @Test
+    fun `with all three accounts out the call fails CREDITS_EXHAUSTED after one request each`() {
+        val requests = AtomicInteger()
+        LocalRpcServer { requests.incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply) }.use { a ->
+            LocalRpcServer { requests.incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply) }.use { b ->
+                LocalRpcServer { requests.incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply) }.use { c ->
+                    val endpoints = accounts(RpcEndpointTarget("account-1", a.endpoint), RpcEndpointTarget("account-2", b.endpoint), RpcEndpointTarget("account-3", c.endpoint))
+                    val failure = assertFailsWith<CaptureProviderException> { call(rpc(a.endpoint, endpoints)) }
+                    assertEquals(CaptureCategory.CREDITS_EXHAUSTED, failure.category)
+                    assertEquals(3, requests.get())
+                }
+            }
+        }
+        assertEquals(listOf("account-1", "account-2", "account-3"), exhaustedAccounts)
+    }
+
+    @Test
+    fun `a rate limit on the second of three accounts is retried there and does not switch`() {
+        val second = AtomicInteger()
+        val third = AtomicInteger()
+        LocalRpcServer { LocalRpcServer.reply(it, 429, creditsReply) }.use { a ->
+            LocalRpcServer { exchange ->
+                if (second.getAndIncrement() == 0) LocalRpcServer.reply(exchange, 429, """{"error":"slow down"}""") else LocalRpcServer.reply(exchange, 200, GENESIS_REPLY)
+            }.use { b ->
+                LocalRpcServer { third.incrementAndGet(); LocalRpcServer.reply(it, 200, GENESIS_REPLY) }.use { c ->
+                    val endpoints = accounts(RpcEndpointTarget("account-1", a.endpoint), RpcEndpointTarget("account-2", b.endpoint), RpcEndpointTarget("account-3", c.endpoint))
+                    assertEquals("genesis", call(rpc(a.endpoint, endpoints)).asString())
+                    assertEquals(listOf(2, 0), listOf(second.get(), third.get()))
+                }
+            }
+        }
+        assertEquals(listOf("account-1"), exhaustedAccounts)
+    }
+
+    @Test
     fun `with no other account the call fails CREDITS_EXHAUSTED after one request and is not retried`() {
         val requests = AtomicInteger()
         LocalRpcServer { requests.incrementAndGet(); LocalRpcServer.reply(it, 429, creditsReply.uppercase()) }.use { server ->

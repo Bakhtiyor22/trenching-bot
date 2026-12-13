@@ -14,14 +14,14 @@ import tools.jackson.databind.ObjectMapper
 
 /**
  * Checks the account [endpoints] names as active at the moment of each call, so a probe follows a failover. With no account configured the
- * outcome is [ProbeOutcome.NotConfigured]; with every account out of credits it is unavailable, and [host] falls back to [primaryHost].
+ * outcome is [ProbeOutcome.NotConfigured]; with every account out of credits it is unavailable, and [host] falls back to [fallbackHost], the first account's host.
  */
 class JsonRpcSolanaProbe(
     private val restClient: RestClient,
     private val objectMapper: ObjectMapper,
     private val endpoints: RpcEndpointSource,
     private val recorder: ApiUsageRecorder = ApiUsageRecorder.NONE,
-    private val primaryHost: String? = null,
+    private val fallbackHost: () -> String? = { null },
 ) : SolanaProbe {
     /** One fixed endpoint, which never runs out of credits. */
     constructor(
@@ -29,13 +29,13 @@ class JsonRpcSolanaProbe(
         restClient: RestClient,
         objectMapper: ObjectMapper,
         recorder: ApiUsageRecorder = ApiUsageRecorder.NONE,
-    ) : this(restClient, objectMapper, RpcEndpointSource.fixed(endpoint?.uri?.toString()), recorder, endpoint?.host)
+    ) : this(restClient, objectMapper, RpcEndpointSource.fixed(endpoint?.uri?.toString()), recorder, { endpoint?.host })
 
     override val host: String?
         get() = when (val choice = endpoints.choose()) {
             is RpcEndpointChoice.Use -> SolanaRpcEndpoint.from(choice.target.endpoint)?.host
             RpcEndpointChoice.NotConfigured -> null
-            RpcEndpointChoice.OutOfCredits -> primaryHost
+            RpcEndpointChoice.OutOfCredits -> fallbackHost()
         }
 
     override fun check(): ProbeOutcome {

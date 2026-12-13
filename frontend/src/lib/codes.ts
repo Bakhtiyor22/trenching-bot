@@ -76,7 +76,7 @@ export const purposeLabels: Record<UsagePurpose, string> = {
     'Download one full transaction: wallet buys, market trades and first-buy checks.',
   LIST_SIGNATURES: "List a wallet's or token's transactions, up to 1,000 per page.",
   MAINNET_CHECK:
-    'Confirm the provider is on Solana mainnet: before a capture step, and once for the backup account before it is used.',
+    'Confirm the provider is on Solana mainnet: before a capture step, and once for each account after the first before it is used.',
   MINT_PROGRAM_CHECK: 'Check which token program owns a token, for decoding.',
   CONNECTION_CHECK:
     'Connection checks from the Solana page, and the hourly check of an account that is out of credits when its balance cannot be read.',
@@ -187,7 +187,7 @@ const explanations: Record<string, string> = {
   CUTOFF_USES_AGREED_STRATEGY: cutoffUsesAgreedStrategy(DEFAULT_MINIMUM_RECORDING_SECONDS),
   COMPARISON_MAY_NEED_FULL_CAPTURE:
     'The legacy settings may need a longer recording than a DECIDED capture keeps; capture with FULL to compare.',
-  RPC_NOT_CONFIGURED: 'Configure SOLANA_RPC_URL in the backend process to load wallet activity.',
+  RPC_NOT_CONFIGURED: 'Add an RPC account on the Accounts page to load wallet activity.',
   PROVIDER_RATE_LIMITED: 'The provider asked for a pause. Wait before refreshing.',
   PROVIDER_UNAVAILABLE: 'The provider is unavailable. Your previous results are kept below.',
   NOT_MAINNET: 'Wallet activity requires a Solana mainnet connection.',

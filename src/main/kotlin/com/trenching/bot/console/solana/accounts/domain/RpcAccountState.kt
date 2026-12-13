@@ -7,7 +7,7 @@ import java.time.Instant
  * [balance] and sets [balanceProblem]; [balanceCheckedAt] is the time of the last read, failed or not.
  */
 data class RpcAccountState(
-    val name: RpcAccountName,
+    val key: RpcAccountKey,
     val outOfCreditsSince: Instant?,
     val balance: RpcAccountBalance?,
     val balanceCheckedAt: Instant?,
@@ -17,6 +17,6 @@ data class RpcAccountState(
     val hasCredits: Boolean get() = outOfCreditsSince == null
 
     companion object {
-        fun fresh(name: RpcAccountName, at: Instant) = RpcAccountState(name, null, null, null, null, at)
+        fun fresh(key: RpcAccountKey, at: Instant) = RpcAccountState(key, null, null, null, null, at)
     }
 }

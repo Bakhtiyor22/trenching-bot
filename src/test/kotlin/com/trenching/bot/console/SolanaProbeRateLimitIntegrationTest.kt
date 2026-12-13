@@ -16,18 +16,21 @@ import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import com.trenching.bot.console.solana.accounts.RpcAccountSeeder
+import com.trenching.bot.console.solana.accounts.TestCredentialCipher
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfig
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
+import org.junit.jupiter.api.BeforeEach
 import org.springframework.test.context.ActiveProfiles
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 import tools.jackson.databind.ObjectMapper
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["trenching.console.enabled=true"],
+    properties = ["trenching.console.enabled=true", "trenching.secrets.key=${TestCredentialCipher.KEY_BASE64}"],
 )
 @Tag("integration")
 @ActiveProfiles("test")
-@Import(PostgresTestDatabaseConfiguration::class)
+@Import(PostgresTestDatabaseConfiguration::class, RpcAccountSeeder::class)
 @ExtendWith(OutputCaptureExtension::class)
 class SolanaProbeRateLimitIntegrationTest {
     @LocalServerPort
@@ -35,6 +38,14 @@ class SolanaProbeRateLimitIntegrationTest {
 
     @Autowired
     private lateinit var objectMapper: ObjectMapper
+
+    @Autowired
+    private lateinit var seeder: RpcAccountSeeder
+
+    @BeforeEach
+    fun seedTheAccount() {
+        seeder.replaceWith(RpcAccountConfig(RpcAccountKey(1), 1, rpc.url(), "127.0.0.1", null, "Alpha", "", java.time.Instant.EPOCH))
+    }
 
     @Test
     fun `a 429 is reported after one request and the repeat within the ttl is served from cache`(output: CapturedOutput) {
@@ -59,12 +70,6 @@ class SolanaProbeRateLimitIntegrationTest {
 
     companion object {
         private val rpc = FakeSolanaRpcServer.start().apply { respondWith(429) }
-
-        @JvmStatic
-        @DynamicPropertySource
-        fun solanaRpc(registry: DynamicPropertyRegistry) {
-            registry.add("trenching.solana.rpc-url") { rpc.url() }
-        }
 
         @JvmStatic
         @AfterAll

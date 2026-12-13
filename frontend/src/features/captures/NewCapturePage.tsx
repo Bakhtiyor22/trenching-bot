@@ -868,8 +868,8 @@ function NewCaptureForm({ config }: { config: CaptureConfig }) {
               </Group>
               {mode === 'new' && !config.rpcConfigured && (
                 <Text size="xs" c="orange">
-                  Solana RPC is not set up. Configure SOLANA_RPC_URL for the backend before starting
-                  the wallet step.
+                  No RPC account is set up. Add one on the Accounts page before starting the wallet
+                  step.
                 </Text>
               )}
             </Stack>

@@ -9,7 +9,14 @@ import {
 import { ApiError } from './client';
 import { api } from './endpoints';
 import { setupApi } from './setup';
-import type { ChartRequest, ChartResponse, RunQuery, RunStartRequest } from './types';
+import type {
+  ChartRequest,
+  ChartResponse,
+  RpcAccountAddRequest,
+  RpcAccounts,
+  RunQuery,
+  RunStartRequest,
+} from './types';
 
 /** Runs started from this tab; the new-run watcher skips them, since starting one already notifies. */
 export const locallyStartedRuns = new Set<string>();
@@ -375,6 +382,54 @@ export function useSolanaAccounts() {
     refetchInterval: SOLANA_STATUS_POLL_MS,
     refetchIntervalInBackground: false,
     staleTime: 0,
+  });
+}
+
+/** After any change to the accounts: the list, and the Solana status whose host follows the account in use. */
+async function refreshAccounts(client: QueryClient): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.solanaAccounts }),
+    client.invalidateQueries({ queryKey: queryKeys.solanaStatus }),
+  ]);
+}
+
+/**
+ * Adds an RPC account. The caller resets the mutation once it settles, so the request (which carries the API key)
+ * does not stay in the mutation cache.
+ */
+export function useAddRpcAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RpcAccountAddRequest) => api.addRpcAccount(body),
+    onSettled: () => refreshAccounts(client),
+    gcTime: 0,
+  });
+}
+
+export function useRenameRpcAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, projectName }: { name: string; projectName: string }) =>
+      api.renameRpcAccount(name, projectName),
+    onSettled: () => refreshAccounts(client),
+  });
+}
+
+export function useRemoveRpcAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.removeRpcAccount(name),
+    onSettled: () => refreshAccounts(client),
+  });
+}
+
+/** Sets the failover order; the answer is the whole list, shown at once. */
+export function useReorderRpcAccounts() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (names: string[]) => api.reorderRpcAccounts(names),
+    onSuccess: (data: RpcAccounts) => client.setQueryData(queryKeys.solanaAccounts, data),
+    onSettled: () => refreshAccounts(client),
   });
 }
 

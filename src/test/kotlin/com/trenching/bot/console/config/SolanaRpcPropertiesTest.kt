@@ -4,44 +4,79 @@ import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 
 class SolanaRpcPropertiesTest {
-    private val primary = "https://primary.example.test/?api-key=PRIMARY-SECRET-1"
-    private val backup = "https://backup.example.test/?api-key=BACKUP-SECRET-2"
+    private val first = "https://first.example.test/?api-key=FIRST-SECRET-1"
+    private val second = "https://second.example.test/?api-key=SECOND-SECRET-2"
+
+    private fun failure(create: () -> Any): String = assertFailsWith<IllegalArgumentException> { create() }.message.orEmpty()
 
     @Test
-    fun `no backup behaves as before`() {
-        assertEquals(null, SolanaRpcProperties(rpcUrl = primary).backupRpcUrl)
-        SolanaRpcProperties(rpcUrl = primary, backupRpcUrl = "")
-        SolanaRpcProperties()
+    fun `nothing is configured by default and the helius address is the documented one`() {
+        val none = SolanaRpcProperties()
+
+        assertNull(none.import.primaryRpcUrl)
+        assertNull(none.import.backupRpcUrl)
+        assertNull(none.import.primaryProjectId)
+        assertNull(none.import.backupProjectId)
+        assertEquals("https://mainnet.helius-rpc.com", none.heliusRpcUrl)
     }
 
     @Test
-    fun `a backup without a primary fails naming the property and never a url`() {
-        listOf(null, "", "  ").forEach { missing ->
-            val failure = assertFailsWith<IllegalArgumentException> { SolanaRpcProperties(rpcUrl = missing, backupRpcUrl = backup) }
+    fun `the import values are stored trimmed and blank means not set`() {
+        val import = SolanaImportProperties(" $first ", "   ", " P1 ", "")
 
-            assertTrue(failure.message.orEmpty().contains("trenching.solana.backup-rpc-url"), failure.message)
-            assertFalse(failure.message.orEmpty().contains("BACKUP-SECRET-2"))
+        assertEquals(first, import.primaryRpcUrl)
+        assertNull(import.backupRpcUrl)
+        assertEquals("P1", import.primaryProjectId)
+        assertNull(import.backupProjectId)
+    }
+
+    @Test
+    fun `the same url or project id for both import accounts fails naming both properties and never a value`() {
+        val sameUrl = failure { SolanaImportProperties(first, " $first ") }
+        val sameProject = failure { SolanaImportProperties(first, second, "PROJECT-ID-ONE", "PROJECT-ID-ONE") }
+
+        assertTrue(sameUrl.contains("primary-rpc-url") && sameUrl.contains("backup-rpc-url"), sameUrl)
+        assertTrue(sameProject.contains("primary-project-id") && sameProject.contains("backup-project-id"), sameProject)
+        assertFalse(sameUrl.contains("SECRET") || sameUrl.contains("example") || sameProject.contains("PROJECT-ID-ONE"))
+    }
+
+    @Test
+    fun `each import url is checked with the transport's rule and a failure names its own property`() {
+        listOf("http://rpc.example.test/k", "https://user:pw@rpc.example.test/k", "https://rpc.example.test/k#frag", "ftp://rpc.example.test", "not a url").forEach { bad ->
+            val primary = failure { SolanaImportProperties(primaryRpcUrl = bad) }
+            val backup = failure { SolanaImportProperties(primaryRpcUrl = first, backupRpcUrl = bad) }
+
+            assertTrue(primary.startsWith("trenching.solana.import.primary-rpc-url "), primary)
+            assertTrue(backup.startsWith("trenching.solana.import.backup-rpc-url "), backup)
+            assertFalse(primary.contains("example") || backup.contains("example"))
+        }
+        SolanaImportProperties(" http://localhost:8899/ ", "http://127.0.0.1:8900")
+    }
+
+    @Test
+    fun `the helius address is trimmed, loses a trailing slash and must be https unless it is this machine`() {
+        assertEquals("https://helius.example.test", SolanaRpcProperties(heliusRpcUrl = " https://helius.example.test/ ").heliusRpcUrl)
+        SolanaRpcProperties(heliusRpcUrl = "http://localhost:8899")
+        listOf("http://helius.example.test", "ftp://helius.example.test", "not a url", "  ").forEach { bad ->
+            val message = failure { SolanaRpcProperties(heliusRpcUrl = bad) }
+
+            assertTrue(message.startsWith("trenching.solana.helius-rpc-url "), message)
+            assertFalse(message.contains("example"), message)
         }
     }
 
     @Test
-    fun `a backup equal to the primary fails naming the property and never a url`() {
-        val failure = assertFailsWith<IllegalArgumentException> { SolanaRpcProperties(rpcUrl = primary, backupRpcUrl = " $primary ") }
+    fun `printing the properties shows no url, project id or key`() {
+        val properties = SolanaRpcProperties(import = SolanaImportProperties(first, second, "PROJECT-ID-ONE", "PROJECT-ID-TWO"))
 
-        assertTrue(failure.message.orEmpty().contains("trenching.solana.backup-rpc-url"), failure.message)
-        assertFalse(failure.message.orEmpty().contains("PRIMARY-SECRET-1"))
-    }
-
-    @Test
-    fun `two different accounts are accepted and printing the properties shows no url`() {
-        val properties = SolanaRpcProperties(rpcUrl = primary, backupRpcUrl = backup, usage = SolanaUsageProperties(primaryProjectId = "PROJECT-ID-ONE"))
-
-        assertFalse(properties.toString().contains("SECRET"))
-        assertFalse(properties.usage.toString().contains("PROJECT-ID-ONE"))
+        listOf(properties.toString(), properties.import.toString(), properties.usage.toString()).forEach {
+            assertFalse(it.contains("SECRET") || it.contains("PROJECT-ID") || it.contains("example"), it)
+        }
     }
 
     @Test
@@ -64,19 +99,6 @@ class SolanaRpcPropertiesTest {
             assertTrue(failure.message.orEmpty().contains("trenching.solana.usage.base-url"), failure.message)
             assertFalse(failure.message.orEmpty().contains("example"))
         }
-    }
-
-    @Test
-    fun `each rpc url is checked with the transport's rule and a failure names its own property`() {
-        listOf("http://rpc.example.test/k", "https://user:pw@rpc.example.test/k", "https://rpc.example.test/k#frag", "ftp://rpc.example.test", "not a url").forEach { bad ->
-            val primaryFailure = assertFailsWith<IllegalArgumentException> { SolanaRpcProperties(rpcUrl = bad) }
-            val backupFailure = assertFailsWith<IllegalArgumentException> { SolanaRpcProperties(rpcUrl = primary, backupRpcUrl = bad) }
-
-            assertTrue(primaryFailure.message.orEmpty().startsWith("trenching.solana.rpc-url "), primaryFailure.message)
-            assertTrue(backupFailure.message.orEmpty().startsWith("trenching.solana.backup-rpc-url "), backupFailure.message)
-            assertFalse(primaryFailure.message.orEmpty().contains("example") || backupFailure.message.orEmpty().contains("example"))
-        }
-        SolanaRpcProperties(rpcUrl = " http://localhost:8899/ ", backupRpcUrl = "http://127.0.0.1:8900")
     }
 
     @Test

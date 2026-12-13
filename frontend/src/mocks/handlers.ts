@@ -53,12 +53,8 @@ import {
   v4Observations,
   V4_DATASET_ID,
 } from './fixtures';
-import {
-  RPC_ACCOUNTS_ERROR_STATE,
-  rpcAccountsFixture,
-  rpcScenarioOf,
-  type RpcAccountScenario,
-} from './rpcAccountFixtures';
+import { rpcScenarioOf, type RpcAccountScenario } from './rpcAccountFixtures';
+import { createRpcAccountHandlers, resetRpcAccountMocks } from './rpcAccountHandlers';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 /** `ReplayDatasetCatalogService.MAX_NAME_LENGTH`. */
@@ -96,6 +92,7 @@ export function resetMockDb(): void {
   db = freshDb();
   resetCaptureMocks();
   resetAutomationMocks();
+  resetRpcAccountMocks();
 }
 
 function error(status: number, code: string, message: string, fields: Record<string, string> = {}) {
@@ -939,7 +936,7 @@ function rpcAccountScenario(options: MockOptions): RpcAccountScenario {
   return (
     rpcScenarioOf(mockState()) ??
     options.rpcAccounts ??
-    (options.solanaConfigured ? 'healthy' : 'unconfigured')
+    (options.solanaConfigured ? 'mixed' : 'unconfigured')
   );
 }
 
@@ -1254,12 +1251,7 @@ export function createHandlers(options: MockOptions = {}) {
       return HttpResponse.json(solanaStatus(options));
     }),
 
-    http.get('/api/solana/accounts', async () => {
-      await wait();
-      if (mockState() === RPC_ACCOUNTS_ERROR_STATE)
-        return error(503, 'UNAVAILABLE', 'Backend unreachable');
-      return HttpResponse.json(rpcAccountsFixture(rpcAccountScenario(options)));
-    }),
+    ...createRpcAccountHandlers(() => rpcAccountScenario(options), wait),
 
     http.post('/api/solana/check', async () => {
       await wait();

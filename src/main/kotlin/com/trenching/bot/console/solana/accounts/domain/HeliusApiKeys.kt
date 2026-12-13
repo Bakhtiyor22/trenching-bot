@@ -1,4 +1,4 @@
-package com.trenching.bot.console.solana.accounts.infrastructure.helius
+package com.trenching.bot.console.solana.accounts.domain
 
 import java.net.URI
 import java.net.URISyntaxException

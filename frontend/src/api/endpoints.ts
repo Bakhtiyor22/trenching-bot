@@ -1,4 +1,13 @@
-import { API_BASE, deleteRequest, getJson, postForm, postJson, withQuery } from './client';
+import {
+  API_BASE,
+  deleteRequest,
+  getJson,
+  patchJson,
+  postForm,
+  postJson,
+  putJson,
+  withQuery,
+} from './client';
 import { normalizeRunPage, normalizeRunSummary, type RawRunPage } from './runSummary';
 import type {
   ActuatorHealth,
@@ -12,6 +21,8 @@ import type {
   Observation,
   Page,
   Pair,
+  RpcAccount,
+  RpcAccountAddRequest,
   RpcAccounts,
   RunDetail,
   RunEvent,
@@ -136,6 +147,16 @@ export const api = {
     getJson<SolanaStatus>(`${API_BASE}/solana/status`, signal),
   solanaAccounts: (signal?: AbortSignal) =>
     getJson<RpcAccounts>(`${API_BASE}/solana/accounts`, signal),
+  /** Checks the key with the provider and stores the account last; the key is never sent back. */
+  addRpcAccount: (body: RpcAccountAddRequest) =>
+    postJson<RpcAccount>(`${API_BASE}/solana/accounts`, body),
+  renameRpcAccount: (name: string, projectName: string) =>
+    patchJson<RpcAccount>(`${API_BASE}/solana/accounts/${enc(name)}`, { projectName }),
+  /** A 404 means it is already gone, which a confirmed removal treats as done. */
+  removeRpcAccount: (name: string) => deleteRequest(`${API_BASE}/solana/accounts/${enc(name)}`),
+  /** `names` is every current account exactly once, in the new failover order. */
+  reorderRpcAccounts: (names: string[]) =>
+    putJson<RpcAccounts>(`${API_BASE}/solana/accounts/order`, { names }),
   solanaCheck: () => postJson<SolanaCheck>(`${API_BASE}/solana/check`),
   addressCheck: (address: string) =>
     postJson<AddressCheck>(`${API_BASE}/solana/address-check`, { address }),

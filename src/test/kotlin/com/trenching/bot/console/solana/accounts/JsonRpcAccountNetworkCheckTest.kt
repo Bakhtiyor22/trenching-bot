@@ -11,7 +11,7 @@ import com.trenching.bot.console.solana.SolanaRpcTestData
 import com.trenching.bot.console.solana.accounts.domain.NetworkCheck
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfig
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfigs
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountName
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
 import com.trenching.bot.console.solana.accounts.infrastructure.rpc.JsonRpcAccountNetworkCheck
 import java.time.Duration
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -22,10 +22,23 @@ class JsonRpcAccountNetworkCheckTest {
     private val calls = ConcurrentLinkedQueue<ApiCall>()
     private val mainnet = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 
-    private fun check(server: FakeSolanaRpcServer): NetworkCheck {
-        val configs = RpcAccountConfigs(listOf(RpcAccountTestData.primary(), RpcAccountConfig(RpcAccountName.BACKUP, server.url(), "127.0.0.1", null)))
+    private fun check(server: FakeSolanaRpcServer, id: Long = 2): NetworkCheck {
+        val account = RpcAccountConfig(RpcAccountKey(id), id.toInt(), server.url(), "127.0.0.1", null, "Account $id", "", java.time.Instant.EPOCH)
         val rest = SolanaRestClients.create(Duration.ofSeconds(2), Duration.ofMillis(500))
-        return JsonRpcAccountNetworkCheck(configs, rest, SolanaRpcTestData.mapper) { calls += it }.check(RpcAccountName.BACKUP)
+        return JsonRpcAccountNetworkCheck(rest, SolanaRpcTestData.mapper) { calls += it }.check(account)
+    }
+
+    @Test
+    fun `an account with any id is asked at its own endpoint, and an unusable endpoint says nothing`() {
+        FakeSolanaRpcServer.start().use { server ->
+            server.respondWith(200, SolanaRpcTestData.result("\"$mainnet\""))
+
+            assertEquals(NetworkCheck.Mainnet, check(server, id = 3))
+            assertEquals(1, server.requestCount)
+        }
+        val unusable = RpcAccountConfig(RpcAccountKey(4), 4, "http://127.0.0.1:1/", "127.0.0.1", null, "Account 4", "", java.time.Instant.EPOCH)
+        val check = JsonRpcAccountNetworkCheck(SolanaRestClients.create(Duration.ofSeconds(2), Duration.ofMillis(500)), SolanaRpcTestData.mapper) { calls += it }
+        assertEquals(NetworkCheck.Unknown, check.check(unusable))
     }
 
     @Test
@@ -59,6 +72,16 @@ class JsonRpcAccountNetworkCheckTest {
             server.respondWith(200, SolanaRpcTestData.result("\"unknown-genesis\""))
 
             assertEquals(NetworkCheck.OtherNetwork, check(server))
+        }
+    }
+
+    @Test
+    fun `an endpoint that answers 401 or 403 refuses the key, which says nothing about the network`() {
+        FakeSolanaRpcServer.start().use { server ->
+            server.respondWith(401)
+            assertEquals(NetworkCheck.Refused, check(server))
+            server.respondWith(403)
+            assertEquals(NetworkCheck.Refused, check(server))
         }
     }
 

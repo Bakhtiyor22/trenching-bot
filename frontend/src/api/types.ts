@@ -761,15 +761,19 @@ export interface SolanaStatus {
   lastCheck: SolanaCheck | null;
 }
 
-/** The bot's two RPC accounts, in the order they are preferred. */
-export type RpcAccountName = 'primary' | 'backup';
+/**
+ * An RPC account's key: `account-<id>`, for example `account-5`. The id is never reused and says nothing about the
+ * order; `position` does.
+ */
+export type RpcAccountName = string;
 
 /**
  * How an account stands: `ACTIVE` takes the requests, `STANDBY` has credits and waits behind the active one,
- * `WRONG_NETWORK` answers for a network other than mainnet and is never used.
+ * `WRONG_NETWORK` answers for a network other than mainnet and `UNREADABLE` is stored with a key the server can no
+ * longer decrypt; neither of the last two is ever used.
  */
 export type RpcAccountState =
-  'ACTIVE' | 'STANDBY' | 'OUT_OF_CREDITS' | 'NOT_CONFIGURED' | 'WRONG_NETWORK';
+  'ACTIVE' | 'STANDBY' | 'OUT_OF_CREDITS' | 'WRONG_NETWORK' | 'UNREADABLE';
 
 /** Why an account's balance could not be read. */
 export type RpcBalanceProblem =
@@ -783,14 +787,20 @@ export type RpcBalanceProblem =
   | 'MALFORMED';
 
 /**
- * One RPC account. Credits are whole credits from the last balance read that worked; a failed read keeps them and
- * sets `balanceProblem`. `balanceCheckedAt` is the time of the last read, failed or not. `cycleEndsOn` is a UTC date.
+ * One stored RPC account. Credits are whole credits from the last balance read that worked; a failed read keeps them
+ * and sets `balanceProblem`. `balanceCheckedAt` is the time of the last read, failed or not. `cycleEndsOn` is a UTC
+ * date. The endpoint, the API key and the project id are never returned.
  */
 export interface RpcAccount {
   name: RpcAccountName;
-  configured: boolean;
+  /** 1 to n without gaps: the order the bot uses the accounts in. */
+  position: number;
+  projectName: string;
+  /** The last four characters of the API key, to tell accounts apart; empty when there is none to show. */
+  keyHint: string;
+  addedAt: IsoInstant;
   state: RpcAccountState;
-  /** Host only; the RPC URL, its key and the project id are secrets and never returned. */
+  /** Host only. */
   host: string | null;
   creditsRemaining: number | null;
   creditsUsed: number | null;
@@ -803,10 +813,33 @@ export interface RpcAccount {
   outOfCreditsSince: IsoInstant | null;
 }
 
-/** `GET /api/solana/accounts`. `active` is null while no account can take requests, which holds capture. */
+/**
+ * Credits summed over the accounts that hold a balance read and are not on the wrong network; `accountsCounted` is how
+ * many those are. Credits used are not summed: the accounts' cycles end on different days.
+ */
+export interface RpcAccountTotals {
+  creditsRemaining: number;
+  creditsLimit: number;
+  accountsCounted: number;
+}
+
+/**
+ * `GET /api/solana/accounts`. `accounts` lists the stored accounts by position and is empty when there is none.
+ * `active` is null while no account can take requests, which holds capture. `canEdit` is false while the server has
+ * no secrets key: accounts can then be neither added nor changed.
+ */
 export interface RpcAccounts {
   active: RpcAccountName | null;
   accounts: RpcAccount[];
+  totals: RpcAccountTotals;
+  canEdit: boolean;
+}
+
+/** `POST /api/solana/accounts`. The key is checked with the provider, stored encrypted and never returned. */
+export interface RpcAccountAddRequest {
+  projectName: string;
+  projectId: string;
+  apiKey: string;
 }
 
 export type AddressCheckOutcome =

@@ -1,9 +1,9 @@
 package com.trenching.bot.console.automation.config
 
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import ch.qos.logback.classic.Level
 import com.trenching.bot.console.automation.AutomationFixtures.properties
 import com.trenching.bot.console.automation.LogCapture
-import com.trenching.bot.console.config.SolanaRpcProperties
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,9 +11,8 @@ import org.junit.jupiter.api.Test
 
 /** The line that states the automation's effective settings once at startup, and never the RPC URL. */
 class AutomationStartupLogTest {
-    private val secretUrl = "https://rpc.example.test/?api-key=SECRET-KEY-VALUE"
 
-    private fun logged(settings: AutomationProperties, rpc: SolanaRpcProperties = SolanaRpcProperties(secretUrl)): List<String> =
+    private fun logged(settings: AutomationProperties, rpc: RpcAvailability = RpcAvailability.fixed(true)): List<String> =
         LogCapture(AutomationStartupLog::class.java.name, Level.DEBUG).use { logs ->
             AutomationStartupLog(settings, rpc).logSettings()
             logs.events.also { events -> assertTrue(events.all { it.level == Level.INFO }, events.toString()) }.map { it.formattedMessage }
@@ -33,7 +32,7 @@ class AutomationStartupLogTest {
 
     @Test
     fun `discovery that scans at all hours has no window keys, and phase 0 says buys are only found`() {
-        val message = logged(properties(pollAlways = true), SolanaRpcProperties()).single()
+        val message = logged(properties(pollAlways = true), RpcAvailability.fixed(false)).single()
 
         assertTrue(message.startsWith("Automation is on: discovery scans every 10m at all hours, and capture is off, so buys are only found. "), message)
         assertTrue(message.contains(" discovery=always "), message)

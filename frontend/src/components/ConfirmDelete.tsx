@@ -15,6 +15,8 @@ export function ConfirmDelete({
   disabled = false,
   compact = false,
   explainError,
+  confirmLabel = 'Delete',
+  ariaLabel,
 }: {
   label: string;
   title: string;
@@ -24,6 +26,10 @@ export function ConfirmDelete({
   compact?: boolean;
   /** A way forward for a refusal the caller understands, shown under the error; null to add nothing. */
   explainError?: (error: unknown) => ReactNode;
+  /** The confirming button's word, when "Delete" is not what happens (e.g. "Remove account"). */
+  confirmLabel?: string;
+  /** The opening button's accessible name, when `label` alone does not say what it removes. */
+  ariaLabel?: string;
 }) {
   const [opened, { open, close }] = useDisclosure(false);
   const [pending, setPending] = useState(false);
@@ -48,6 +54,7 @@ export function ConfirmDelete({
         size={compact ? 'xs' : 'sm'}
         onClick={open}
         disabled={disabled}
+        aria-label={ariaLabel}
       >
         {label}
       </Button>
@@ -56,14 +63,14 @@ export function ConfirmDelete({
           <Text size="sm" component="div">
             {children}
           </Text>
-          {error != null && <ErrorState error={error} title="Delete failed" />}
+          {error != null && <ErrorState error={error} title={`${confirmLabel} failed`} />}
           {error != null && explainError?.(error)}
           <Group justify="flex-end">
             <Button variant="default" onClick={close} disabled={pending}>
               Cancel
             </Button>
             <Button color="red" onClick={() => void confirm()} loading={pending}>
-              Delete
+              {confirmLabel}
             </Button>
           </Group>
         </Stack>

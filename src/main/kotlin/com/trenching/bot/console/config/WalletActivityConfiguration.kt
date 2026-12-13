@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.ObjectMapper
 
 /**
- * Wallet activity reads the active RPC account (`SOLANA_RPC_URL`, or the backup when that one is out of credits) with the wallet capture's pacing and timeouts. The transaction cache and the
+ * Wallet activity reads the active RPC account (the first stored account that has credits and is on mainnet) with the wallet capture's pacing and timeouts. The transaction cache and the
  * capture annotations are the capture console's ([CaptureConfiguration], `local | prod`); elsewhere the lookup reads
  * uncached and no action is marked captured.
  */
@@ -29,7 +29,6 @@ import tools.jackson.databind.ObjectMapper
 class WalletActivityConfiguration {
     @Bean
     fun walletActivityLookup(
-        rpc: SolanaRpcProperties,
         wallet: WalletHistoryCaptureProperties,
         transactionCache: ObjectProvider<SharedTransactionCache>,
         mapper: ObjectMapper,
@@ -37,7 +36,7 @@ class WalletActivityConfiguration {
         recorder: ApiUsageRecorder,
         endpoints: RpcEndpointSource,
     ): WalletActivityLookup =
-        WalletActivityLookups.create(wallet.withEndpoint(rpc.rpcUrl), mapper, clock, transactionCache.ifAvailable, recorder, endpoints = endpoints)
+        WalletActivityLookups.create(wallet, mapper, clock, transactionCache.ifAvailable, recorder, endpoints = endpoints)
 
     @Bean
     fun walletActivityConsoleService(lookup: WalletActivityLookup, store: ObjectProvider<CaptureFileStore>, @Qualifier(SimulationClock.NAME) clock: Clock): WalletActivityConsoleService =

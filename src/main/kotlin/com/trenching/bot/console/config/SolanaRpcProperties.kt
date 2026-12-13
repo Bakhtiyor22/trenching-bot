@@ -5,40 +5,33 @@ import java.time.Duration
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
- * Not a data class: a generated toString would print [rpcUrl] and [backupRpcUrl], which may embed an API key. A failed check names the
- * property and never quotes a value.
+ * Not a data class: a generated toString must never print a value that may embed an API key. A failed check names the property and never
+ * quotes a value. The accounts themselves are not here: they are stored in the database and added on the console's Accounts page; only
+ * [import] reads the server's own variables, once, and [heliusRpcUrl] is the address an added account's endpoint is built on.
  */
 @ConfigurationProperties("trenching.solana")
 class SolanaRpcProperties(
-    val rpcUrl: String? = null,
-    val backupRpcUrl: String? = null,
+    heliusRpcUrl: String = DEFAULT_HELIUS_RPC_URL,
     val connectTimeout: Duration = Duration.ofSeconds(5),
     val readTimeout: Duration = Duration.ofSeconds(10),
     val cacheTtl: Duration = Duration.ofSeconds(30),
     val usage: SolanaUsageProperties = SolanaUsageProperties(),
+    val import: SolanaImportProperties = SolanaImportProperties(),
 ) {
+    val heliusRpcUrl: String = heliusRpcUrl.trim().trimEnd('/')
+
     init {
         require(connectTimeout.isPositive) { "trenching.solana.connect-timeout must be positive" }
         require(readTimeout.isPositive) { "trenching.solana.read-timeout must be positive" }
         require(!cacheTtl.isNegative) { "trenching.solana.cache-ttl must not be negative" }
-        requireUsable("trenching.solana.rpc-url", rpcUrl)
-        requireUsable("trenching.solana.backup-rpc-url", backupRpcUrl)
-        require(backupRpcUrl.isNullOrBlank() || !rpcUrl.isNullOrBlank()) {
-            "trenching.solana.backup-rpc-url needs trenching.solana.rpc-url: a backup account without a primary is not supported"
-        }
-        require(backupRpcUrl.isNullOrBlank() || backupRpcUrl.trim() != rpcUrl?.trim()) {
-            "trenching.solana.backup-rpc-url must differ from trenching.solana.rpc-url"
+        require(this.heliusRpcUrl.isNotEmpty() && RpcEndpointRules.violation(this.heliusRpcUrl) == null) {
+            "trenching.solana.helius-rpc-url must be an https address, or an http address on localhost"
         }
     }
 
-    private fun requireUsable(property: String, value: String?) {
-        val violation = value?.trim()?.takeIf { it.isNotEmpty() }?.let(RpcEndpointRules::violation) ?: return
-        throw IllegalArgumentException("$property ${meaning(violation)}")
+    override fun toString(): String = "SolanaRpcProperties(usage=$usage)"
+
+    companion object {
+        const val DEFAULT_HELIUS_RPC_URL = "https://mainnet.helius-rpc.com"
     }
-
-    private fun meaning(violation: String): String =
-        if (violation == RpcEndpointRules.NOT_TLS) "must use https unless it points to this machine"
-        else "must be an absolute http(s) URL with a host, no user-info and no fragment"
-
-    override fun toString(): String = "SolanaRpcProperties(primaryConfigured=${!rpcUrl.isNullOrBlank()}, backupConfigured=${!backupRpcUrl.isNullOrBlank()})"
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { rpcAccountsFixture } from '../../mocks/rpcAccountFixtures';
 import {
-  accountLabel,
   accountStateChip,
+  activeAccount,
   awaitsNetworkCheck,
   creditsNote,
   creditsShare,
@@ -11,22 +11,40 @@ import {
   daysUntil,
   isCaptureHeld,
   isLowBalance,
+  keyHintLabel,
+  movedOrder,
   orderedAccounts,
-  projectIdVariable,
-  rpcUrlVariable,
+  positionLabel,
+  totalsNote,
 } from './rpcAccounts';
 
 const NOW = Date.parse('2026-11-22T09:30:00Z');
 
 describe('RPC account model', () => {
-  it('names the accounts and the variables that configure them', () => {
-    expect(accountLabel('primary')).toBe('Primary');
-    expect(accountLabel('backup')).toBe('Backup');
-    expect(accountLabel('third_one')).toBe('Third one');
-    expect(rpcUrlVariable('primary')).toBe('SOLANA_RPC_URL');
-    expect(rpcUrlVariable('backup')).toBe('SOLANA_RPC_BACKUP_URL');
-    expect(projectIdVariable('primary')).toBe('HELIUS_PROJECT_ID');
-    expect(projectIdVariable('backup')).toBe('HELIUS_BACKUP_PROJECT_ID');
+  it('labels a position and a key hint, and shows no hint when there is none', () => {
+    expect(positionLabel(3)).toBe('#3');
+    expect(keyHintLabel('a1b2')).toBe('…a1b2');
+    expect(keyHintLabel('')).toBeNull();
+    expect(keyHintLabel(null)).toBeNull();
+  });
+
+  it('moves an account one place up or down, and not past either end', () => {
+    const { accounts } = rpcAccountsFixture('mixed', NOW);
+    expect(movedOrder(accounts, 'account-5', -1)).toEqual([
+      'account-1',
+      'account-5',
+      'account-2',
+      'account-3',
+    ]);
+    expect(movedOrder(accounts, 'account-1', 1)).toEqual([
+      'account-2',
+      'account-1',
+      'account-5',
+      'account-3',
+    ]);
+    expect(movedOrder(accounts, 'account-1', -1)).toBeNull();
+    expect(movedOrder(accounts, 'account-3', 1)).toBeNull();
+    expect(movedOrder(accounts, 'account-9', 1)).toBeNull();
   });
 
   it('gives every state a word, a glyph and a tone, and says when a state is unknown', () => {
@@ -47,10 +65,9 @@ describe('RPC account model', () => {
       tone: 'failure',
       glyph: '✕',
     });
-    expect(accountStateChip('NOT_CONFIGURED')).toMatchObject({
-      label: 'Not configured',
-      tone: 'neutral',
-    });
+    expect(accountStateChip('UNREADABLE')).toMatchObject({ label: 'Unreadable', tone: 'failure' });
+    // The two-account version's state is gone; an old answer reads as an unknown state, with its code.
+    expect(accountStateChip('NOT_CONFIGURED')).toMatchObject({ known: false });
     expect(accountStateChip('SOMETHING_NEW')).toEqual({
       label: 'Something new',
       tone: 'neutral',
@@ -59,28 +76,49 @@ describe('RPC account model', () => {
     });
   });
 
-  it('puts the primary first whatever order the accounts arrive in', () => {
-    const { accounts } = rpcAccountsFixture('healthy', NOW);
-    expect(orderedAccounts([...accounts].reverse()).map((a) => a.name)).toEqual([
-      'primary',
-      'backup',
+  it('orders the accounts by position whatever order they arrive in, and finds the one in use', () => {
+    const data = rpcAccountsFixture('mixed', NOW);
+    // Ids are never reused, so a name says nothing about the order.
+    expect(orderedAccounts([...data.accounts].reverse()).map((a) => a.name)).toEqual([
+      'account-1',
+      'account-2',
+      'account-5',
+      'account-3',
     ]);
+    expect(activeAccount(data)?.position).toBe(2);
+    expect(activeAccount(rpcAccountsFixture('all-out', NOW))).toBeNull();
+    expect(activeAccount({ ...data, active: 'account-9' })).toBeNull();
   });
 
-  it('holds capture only while a configured account exists and none is active', () => {
+  it('holds capture only while an account is configured and none is active', () => {
     expect(isCaptureHeld(rpcAccountsFixture('healthy', NOW))).toBe(false);
-    expect(isCaptureHeld(rpcAccountsFixture('backup-active', NOW))).toBe(false);
+    expect(isCaptureHeld(rpcAccountsFixture('mixed', NOW))).toBe(false);
     expect(isCaptureHeld(rpcAccountsFixture('all-out', NOW))).toBe(true);
-    expect(isCaptureHeld(rpcAccountsFixture('backup-unverified', NOW))).toBe(true);
+    expect(isCaptureHeld(rpcAccountsFixture('awaiting-check', NOW))).toBe(true);
     // No RPC at all is a setup state, not a hold for credits.
     expect(isCaptureHeld(rpcAccountsFixture('unconfigured', NOW))).toBe(false);
   });
 
-  it('tells a backup waiting for its mainnet check from accounts that are out of credits', () => {
-    expect(awaitsNetworkCheck(rpcAccountsFixture('backup-unverified', NOW))).toBe(true);
+  it('tells an account waiting for its mainnet check from accounts that are out of credits', () => {
+    expect(awaitsNetworkCheck(rpcAccountsFixture('awaiting-check', NOW))).toBe(true);
     expect(awaitsNetworkCheck(rpcAccountsFixture('all-out', NOW))).toBe(false);
-    // A standby backup behind an active primary is simply waiting its turn.
-    expect(awaitsNetworkCheck(rpcAccountsFixture('healthy', NOW))).toBe(false);
+    // A standby account behind the active one is simply waiting its turn.
+    expect(awaitsNetworkCheck(rpcAccountsFixture('mixed', NOW))).toBe(false);
+  });
+
+  it('says which accounts the credits total covers', () => {
+    expect(totalsNote(rpcAccountsFixture('healthy', NOW))).toBe('all 2 accounts');
+    expect(totalsNote(rpcAccountsFixture('single', NOW))).toBe('one account');
+    expect(totalsNote(rpcAccountsFixture('mixed', NOW))).toBe(
+      '3 of 4 accounts; not counted: 1 on the wrong network',
+    );
+    expect(totalsNote(rpcAccountsFixture('balance-problem', NOW))).toBe(
+      '2 of 3 accounts; not counted: 1 without a balance read',
+    );
+    expect(totalsNote(rpcAccountsFixture('unreadable', NOW))).toBe(
+      '1 of 2 accounts; not counted: 1 unreadable',
+    );
+    expect(totalsNote(rpcAccountsFixture('unconfigured', NOW))).toBeNull();
   });
 
   it('reads the share of credits left and clamps it', () => {
@@ -99,28 +137,22 @@ describe('RPC account model', () => {
     expect(isLowBalance(null, 1_000_000)).toBe(false);
   });
 
-  it('writes the note under the credits', () => {
-    expect(
-      creditsNote({ creditsRemaining: 412_300, creditsUsed: 587_700, creditsLimit: 1_000_000 }),
-    ).toBe('41.2% left · 587,700 used this cycle');
-    expect(
-      creditsNote({ creditsRemaining: 62_480, creditsUsed: 937_520, creditsLimit: 1_000_000 }),
-    ).toBe('6.2% left · low: under 10% · 937,520 used this cycle');
-    expect(
-      creditsNote({ creditsRemaining: 1_250_000, creditsUsed: 0, creditsLimit: 1_000_000 }),
-    ).toBe('more than the plan limit: prepaid credits count too · 0 used this cycle');
-    expect(creditsNote({ creditsRemaining: null, creditsUsed: null, creditsLimit: null })).toBe('');
+  it('writes the note under the credits left', () => {
+    expect(creditsNote({ creditsRemaining: 412_300, creditsLimit: 1_000_000 })).toBe('41.2% left');
+    expect(creditsNote({ creditsRemaining: 62_480, creditsLimit: 1_000_000 })).toBe(
+      '6.2% left · low: under 10%',
+    );
+    expect(creditsNote({ creditsRemaining: 1_250_000, creditsLimit: 1_000_000 })).toBe(
+      'more than the plan limit: prepaid credits count too',
+    );
+    expect(creditsNote({ creditsRemaining: null, creditsLimit: null })).toBe('');
     // A whole share has no decimal, and one too small for a decimal is not rounded to nothing.
-    expect(
-      creditsNote({ creditsRemaining: 1_000_000, creditsUsed: 0, creditsLimit: 1_000_000 }),
-    ).toBe('100% left · 0 used this cycle');
-    expect(
-      creditsNote({ creditsRemaining: 300, creditsUsed: 999_700, creditsLimit: 1_000_000 }),
-    ).toBe('under 0.1% left · low: under 10% · 999,700 used this cycle');
-    // An empty account says only what it used: the figure and the chip already say it is empty.
-    expect(
-      creditsNote({ creditsRemaining: 0, creditsUsed: 1_000_000, creditsLimit: 1_000_000 }),
-    ).toBe('1,000,000 used this cycle');
+    expect(creditsNote({ creditsRemaining: 1_000_000, creditsLimit: 1_000_000 })).toBe('100% left');
+    expect(creditsNote({ creditsRemaining: 300, creditsLimit: 1_000_000 })).toBe(
+      'under 0.1% left · low: under 10%',
+    );
+    // An empty account says nothing more: the figure and the chip already say it is empty.
+    expect(creditsNote({ creditsRemaining: 0, creditsLimit: 1_000_000 })).toBe('');
   });
 
   it('counts whole UTC days to the cycle end and refuses a date that does not exist', () => {

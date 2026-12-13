@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["trenching.console.enabled=true", "trenching.solana.rpc-url="],
+    properties = ["trenching.console.enabled=true"],
 )
 @Tag("integration")
 @ActiveProfiles("test")

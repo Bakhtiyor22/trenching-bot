@@ -29,11 +29,11 @@ import org.springframework.web.multipart.MultipartException
 import org.springframework.web.multipart.support.MissingServletRequestPartException
 
 /**
- * One error envelope for the dataset, run, config, dashboard, usage and wallet activity endpoints. Multipart is resolved
+ * One error envelope for the dataset, run, config, dashboard, usage, wallet activity and RPC account endpoints. Multipart is resolved
  * lazily (`application.yml`) so an oversized upload fails inside a handler and reaches this advice.
  */
 @RestControllerAdvice(assignableTypes = [DatasetController::class, RunController::class, RunSetupController::class, ChartController::class,
-    ConfigController::class, DashboardController::class, UsageController::class, WalletController::class])
+    ConfigController::class, DashboardController::class, UsageController::class, WalletController::class, SolanaAccountsController::class])
 @ConditionalOnConsoleEnabled
 class ConsoleExceptionHandler(private val consoleErrorMapper: ConsoleErrorMapper) {
     @ExceptionHandler
@@ -150,7 +150,7 @@ class ConsoleExceptionHandler(private val consoleErrorMapper: ConsoleErrorMapper
         const val ADDRESS_FIELD = "address"
         const val INVALID_ADDRESS_REASON = "must be a 32-byte base58 address"
         const val INVALID_ADDRESS_MESSAGE = "Not a valid 32-byte base58 Solana address"
-        const val RPC_NOT_CONFIGURED_MESSAGE = "Configure SOLANA_RPC_URL in the backend process to load wallet activity"
+        const val RPC_NOT_CONFIGURED_MESSAGE = "Add an RPC account on the console's Accounts page to load wallet activity"
         const val NOT_MAINNET_MESSAGE = "Wallet activity requires a Solana mainnet RPC endpoint"
         const val RATE_LIMITED_MESSAGE = "The Solana RPC provider is rate limiting requests; retry later"
         const val PROVIDER_UNAVAILABLE_MESSAGE = "The Solana RPC provider did not answer in time or failed"

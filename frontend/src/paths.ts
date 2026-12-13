@@ -19,6 +19,7 @@ export const paths = {
   runsOfMint: (mint: string) => `/runs?mint=${encodeURIComponent(mint)}`,
   run: (id: string) => `/runs/${encodeURIComponent(id)}`,
   solana: '/solana',
+  accounts: '/accounts',
   captures: '/captures',
   capture: (id: string) => `/captures/${encodeURIComponent(id)}`,
   newCapture: '/captures/new',

@@ -33,6 +33,7 @@ import {
   IconDashboard,
   IconDatabase,
   IconGauge,
+  IconKey,
   IconKeyboard,
   IconMoon,
   IconPlay,
@@ -77,6 +78,7 @@ const NAV_GROUPS: Array<{ label: string | null; items: NavItem[] }> = [
     label: 'System',
     items: [
       { to: paths.usage, label: 'API usage', icon: <IconGauge /> },
+      { to: paths.accounts, label: 'Accounts', icon: <IconKey /> },
       { to: paths.solana, label: 'Solana', icon: <IconSatellite /> },
     ],
   },

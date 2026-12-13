@@ -25,7 +25,8 @@ sealed interface ProbeOutcome {
         override val status get() = ProbeStatus.RPC_ERROR
     }
 
-    data class Unavailable(val reason: String) : Failure {
+    /** [httpStatus] is set when the provider answered with an HTTP status that is not a success. */
+    data class Unavailable(val reason: String, val httpStatus: Int? = null) : Failure {
         override val status get() = ProbeStatus.UNAVAILABLE
 
         companion object {

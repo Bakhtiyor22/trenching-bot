@@ -8,6 +8,7 @@ import com.trenching.bot.common.MintAddress
 import com.trenching.bot.common.WalletAddress
 import com.trenching.bot.console.api.dto.*
 import com.trenching.bot.console.mapper.CaptureResponseMapper
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import com.trenching.bot.marketdata.MarketCaptureReasons
 import com.trenching.bot.marketdata.MarketCutoffMode
 import com.trenching.bot.marketdata.MarketHistoryManifest
@@ -28,7 +29,7 @@ import java.util.concurrent.TimeUnit
 import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 
-class CaptureOperationService(private val store: CaptureFileStore, private val workflow: CaptureWorkflow, private val mapper: CaptureResponseMapper, private val json: ObjectMapper, private val clock: Clock, private val executor: ExecutorService, private val rpcConfigured: Boolean, private val ratesConfigured: Boolean, private val retryScheduler: CaptureRetryScheduler = CaptureRetryScheduler.NONE, private val endpoints: RpcEndpointSource = RpcEndpointSource.fixed(null)) : AutoCloseable {
+class CaptureOperationService(private val store: CaptureFileStore, private val workflow: CaptureWorkflow, private val mapper: CaptureResponseMapper, private val json: ObjectMapper, private val clock: Clock, private val executor: ExecutorService, private val rpc: RpcAvailability, private val ratesConfigured: Boolean, private val retryScheduler: CaptureRetryScheduler = CaptureRetryScheduler.NONE, private val endpoints: RpcEndpointSource = RpcEndpointSource.fixed(null)) : AutoCloseable {
     private val log = LoggerFactory.getLogger(javaClass)
     private val inspectionMapper = CaptureInspectionMapper(mapper)
     private val qualificationMapper = CaptureQualificationMapper(mapper)
@@ -249,7 +250,7 @@ class CaptureOperationService(private val store: CaptureFileStore, private val w
         request.maxTransactions?.let(CaptureValidation::marketTransactions)
         val selected = when(request.step) { CaptureNames.WALLET -> session.walletAttemptId; CaptureNames.RATES -> session.ratesAttemptId; else -> session.marketAttemptId }
         if (request.attemptId != selected) CaptureValidation.conflict("STALE_ATTEMPT","Select the current capture attempt")
-        if (request.step in setOf(CaptureNames.WALLET,CaptureNames.MARKET) && !rpcConfigured) CaptureValidation.conflict("NOT_CONFIGURED","Configure SOLANA_RPC_URL in the backend process")
+        if (request.step in setOf(CaptureNames.WALLET,CaptureNames.MARKET) && !rpc.configured()) CaptureValidation.conflict("NOT_CONFIGURED",RPC_NOT_CONFIGURED_MESSAGE)
         if (request.step in setOf(CaptureNames.WALLET,CaptureNames.MARKET) && endpoints.choose() == RpcEndpointChoice.OutOfCredits) CaptureValidation.conflict(CaptureValidation.RPC_CREDITS_EXHAUSTED,"Every RPC account has used up its credits; start the operation once one has credits again")
         if (request.step == CaptureNames.RATES && !ratesConfigured) CaptureValidation.conflict("NOT_CONFIGURED","Reference rate capture is disabled")
         CaptureValidation.budget(request.step,request.budget)
@@ -574,6 +575,7 @@ class CaptureOperationService(private val store: CaptureFileStore, private val w
     private companion object {
         val STOP_CONTROLS = setOf(CaptureNames.PAUSE_REQUESTED, CaptureNames.CANCEL_REQUESTED)
         const val DEADLINE = "DEADLINE"
+        const val RPC_NOT_CONFIGURED_MESSAGE = "No RPC account is stored; add one on the console's Accounts page"
         const val CAPTURE_FAILED = "CAPTURE_FAILED"
         const val PAUSED_BY_USER = "PAUSED_BY_USER"
         val OVER_CAP = MarketWindowCoverage.OVER_CAP.name

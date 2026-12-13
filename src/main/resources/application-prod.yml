@@ -27,6 +27,8 @@ server:
   address: 127.0.0.1
 
 trenching:
+  secrets:
+    key: ${TRENCHING_SECRETS_KEY}
   console:
     enabled: true
     capture:

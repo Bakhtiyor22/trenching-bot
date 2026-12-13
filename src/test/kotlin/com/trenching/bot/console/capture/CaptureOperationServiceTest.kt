@@ -1,5 +1,6 @@
 package com.trenching.bot.console.capture
 
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -232,7 +233,7 @@ class CaptureOperationServiceTest {
 
         val restartedExecutor = ManualExecutor()
         val restarted = CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json,
-            fixture.clock, restartedExecutor, true, true, scheduler)
+            fixture.clock, restartedExecutor, RpcAvailability.fixed(true), true, scheduler)
         restarted.recover()
 
         val waiting = restarted.find("session-1", accepted.id)
@@ -293,7 +294,7 @@ class CaptureOperationServiceTest {
         fixture.operations.control("session-1", accepted.id, "pause", "pause-control")
 
         val restarted = CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json,
-            fixture.clock, ManualExecutor(), true, true, ManualCaptureRetryScheduler())
+            fixture.clock, ManualExecutor(), RpcAvailability.fixed(true), true, ManualCaptureRetryScheduler())
         restarted.recover()
 
         val paused = restarted.find("session-1", accepted.id)
@@ -312,7 +313,7 @@ class CaptureOperationServiceTest {
         fixture.operations.control("session-1", accepted.id, "cancel", "cancel-control")
 
         val restarted = CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json,
-            fixture.clock, ManualExecutor(), true, true, ManualCaptureRetryScheduler())
+            fixture.clock, ManualExecutor(), RpcAvailability.fixed(true), true, ManualCaptureRetryScheduler())
         restarted.recover()
 
         val cancelled = restarted.find("session-1", accepted.id)
@@ -383,7 +384,7 @@ class CaptureOperationServiceTest {
         fixture.inspect()
         val restartedExecutor = ManualExecutor()
 
-        CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json, fixture.clock, restartedExecutor, true, true).recover()
+        CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json, fixture.clock, restartedExecutor, RpcAvailability.fixed(true), true).recover()
 
         val interrupted = fixture.operations.find("session-1", "inspect-1")
         assertEquals(CaptureNames.INTERRUPTED, interrupted.state)
@@ -405,7 +406,7 @@ class CaptureOperationServiceTest {
     fun `shutdown stops accepting new operations`() {
         val fixture = CaptureConsoleFixture(root).apply { create() }
         val operations = CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json, fixture.clock,
-            Executors.newSingleThreadExecutor(), true, true)
+            Executors.newSingleThreadExecutor(), RpcAvailability.fixed(true), true)
         operations.close()
 
         assertEquals("CAPTURE_BUSY", failure { operations.requireIdle() }.code)
@@ -812,7 +813,7 @@ class CaptureOperationServiceTest {
         fixture.workflow.inspection = completeMarket(cutoff = false)
         val restartedExecutor = ManualExecutor()
         val restarted = CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json,
-            fixture.clock, restartedExecutor, true, true, scheduler)
+            fixture.clock, restartedExecutor, RpcAvailability.fixed(true), true, scheduler)
         restarted.recover()
 
         scheduler.runNext()
@@ -1022,7 +1023,7 @@ class CaptureOperationServiceTest {
         val operation = fixture.inspect()
 
         val line = endLines {
-            CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json, fixture.clock, ManualExecutor(), true, true).recover()
+            CaptureOperationService(fixture.store, fixture.workflow, CaptureResponseMapperImpl(), fixture.json, fixture.clock, ManualExecutor(), RpcAvailability.fixed(true), true).recover()
         }.single()
 
         assertEquals(Level.INFO, line.level)

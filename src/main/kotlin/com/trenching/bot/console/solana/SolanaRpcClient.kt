@@ -43,7 +43,7 @@ class SolanaRpcClient(
                     val body = response.bodyTo(ByteArray::class.java) ?: EMPTY_BODY
                     val reply = when {
                         status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS) -> RpcReply.Failed(ProbeOutcome.RateLimited)
-                        !status.is2xxSuccessful -> RpcReply.Failed(ProbeOutcome.Unavailable("HTTP ${status.value()}"))
+                        !status.is2xxSuccessful -> RpcReply.Failed(ProbeOutcome.Unavailable("HTTP ${status.value()}", status.value()))
                         else -> parse(String(body, Charsets.UTF_8))
                     }
                     record(method, outcome(reply), body.size.toLong())

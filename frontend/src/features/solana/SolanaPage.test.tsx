@@ -7,10 +7,15 @@ import { renderPage } from '../../test/render';
 import { SolanaPage } from './SolanaPage';
 
 describe('SolanaPage', () => {
-  it('explains how to configure the RPC without asking for the URL', async () => {
+  it('sends the way to the Accounts page while no RPC account is set up', async () => {
     const { user } = renderPage(<SolanaPage />);
-    expect(await screen.findByText('No Solana RPC configured')).toBeInTheDocument();
-    expect(screen.getByText('SOLANA_RPC_URL')).toBeInTheDocument();
+    const alert = (await screen.findByText('No RPC account yet')).closest('[role]');
+    expect(alert?.textContent).toMatch(/Add a Helius account on the Accounts page to enable it/);
+    expect(screen.getByRole('link', { name: 'Accounts page' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
+    expect(await screen.findByText('No RPC account yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check address' })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'Run connectivity check' }));
@@ -79,5 +84,41 @@ describe('SolanaPage', () => {
     expect(await screen.findByText('The provider is busy (rate limited)')).toBeInTheDocument();
     expect(screen.getByText(/seconds until you can try again/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try now' })).toBeDisabled();
+  });
+
+  it('keeps a short line on the accounts with a link to the Accounts page', async () => {
+    server.use(...createHandlers({ solanaConfigured: true }));
+    renderPage(<SolanaPage />);
+    expect(await screen.findByText('4 accounts; requests go to Research.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the Accounts page' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(['RPC accounts', 'RPC status', 'Address check']);
+    // The accounts themselves are not repeated here.
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  });
+
+  it('shows the hold above the link while no account can take requests', async () => {
+    server.use(...createHandlers({ solanaConfigured: true, rpcAccounts: 'all-out' }));
+    renderPage(<SolanaPage />);
+    expect(
+      await screen.findByText('Capture is held until an account has credits again'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3 accounts; none can take requests now.')).toBeInTheDocument();
+  });
+
+  it('keeps the connectivity checks usable when the accounts cannot be loaded', async () => {
+    server.use(...createHandlers({ solanaConfigured: true }));
+    server.use(
+      http.get('/api/solana/accounts', () =>
+        HttpResponse.json({ code: 'UNAVAILABLE', message: 'Backend unreachable' }, { status: 503 }),
+      ),
+    );
+    renderPage(<SolanaPage />);
+    expect(await screen.findByText('api.devnet.solana.com')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the Accounts page' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run connectivity check' })).toBeEnabled();
   });
 });

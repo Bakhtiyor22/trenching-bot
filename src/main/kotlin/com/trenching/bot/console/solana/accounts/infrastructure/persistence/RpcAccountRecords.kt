@@ -1,14 +1,14 @@
 package com.trenching.bot.console.solana.accounts.infrastructure.persistence
 
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountBalance
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountName
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountState
 
 /** Translates between a stored row and the account's state; it decides nothing. A row with a name that is no account is not an account. */
 object RpcAccountRecords {
     fun toState(entity: RpcAccountEntity): RpcAccountState? {
-        val name = RpcAccountName.ofLabel(entity.name) ?: return null
-        return RpcAccountState(name, entity.outOfCreditsSince, balance(entity), entity.balanceCheckedAt, entity.balanceProblem, entity.updatedAt)
+        val key = RpcAccountKey.ofLabel(entity.name) ?: return null
+        return RpcAccountState(key, entity.outOfCreditsSince, balance(entity), entity.balanceCheckedAt, entity.balanceProblem, entity.updatedAt)
     }
 
     fun write(entity: RpcAccountEntity, state: RpcAccountState) {
@@ -25,7 +25,7 @@ object RpcAccountRecords {
     }
 
     fun newEntity(state: RpcAccountState): RpcAccountEntity =
-        RpcAccountEntity(state.name.label, null, null, null, null, null, null, null, null, state.updatedAt).also { write(it, state) }
+        RpcAccountEntity(state.key.label, null, null, null, null, null, null, null, null, state.updatedAt).also { write(it, state) }
 
     private fun balance(entity: RpcAccountEntity): RpcAccountBalance? {
         val remaining = entity.creditsRemaining ?: return null

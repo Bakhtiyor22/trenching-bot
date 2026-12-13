@@ -195,7 +195,7 @@ describe('capture next actions', () => {
     );
     expect(screen.getByRole('button', { name: 'Resume wallet step' })).toBeDisabled();
     expect(
-      screen.getByText('Configure SOLANA_RPC_URL in the backend process to start this step.'),
+      screen.getByText('Add an RPC account on the Accounts page to start this step.'),
     ).toBeInTheDocument();
   });
 });

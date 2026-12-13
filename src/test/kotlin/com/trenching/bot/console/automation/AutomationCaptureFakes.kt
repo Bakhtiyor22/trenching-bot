@@ -1,5 +1,6 @@
 package com.trenching.bot.console.automation
 
+import com.trenching.bot.console.solana.accounts.application.RpcAvailability
 import com.trenching.bot.apiusage.ApiUsagePeriod
 import com.trenching.bot.apiusage.ApiUsageReport
 import com.trenching.bot.apiusage.ApiUsageReports
@@ -165,7 +166,7 @@ class CaptureHarness(
     val executor = ManualExecutor()
     val retries = ManualCaptureRetryScheduler()
     val store = CaptureFileStore(CapturePathPolicy(root), json).also { it.initialize() }
-    val operations = CaptureOperationService(store, workflow, CaptureResponseMapperImpl(), json, clock, executor, rpcConfigured, ratesConfigured, retries, endpoints)
+    val operations = CaptureOperationService(store, workflow, CaptureResponseMapperImpl(), json, clock, executor, RpcAvailability.fixed(rpcConfigured), ratesConfigured, retries, endpoints)
         .also { it.recover() }
     val sessions = CaptureSessionService(store, operations, clock, CaptureIds { "id-${++nextId}" }, true)
     val catalog = FakeDatasetCatalog()

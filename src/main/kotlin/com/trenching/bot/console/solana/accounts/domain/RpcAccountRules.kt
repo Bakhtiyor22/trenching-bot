@@ -8,15 +8,19 @@ object RpcAccountRules {
     private val HUNDRED = BigInteger.valueOf(100)
 
     /**
-     * The first configured account that has credits and is on mainnet as far as this process knows; the primary is always preferred when
-     * both qualify. Null when none does, which holds capture.
+     * The first account in position order that has credits and is on mainnet as far as this process knows. Null when none does, which holds
+     * capture.
      */
-    fun active(configs: RpcAccountConfigs, states: Map<RpcAccountName, RpcAccountState>, networks: Map<RpcAccountName, AccountNetwork>): RpcAccountName? =
-        configs.configured.firstOrNull { states.getValue(it.name).hasCredits && networks.getValue(it.name) == AccountNetwork.MAINNET }?.name
+    fun active(configs: RpcAccountConfigs, states: Map<RpcAccountKey, RpcAccountState>, networks: Map<RpcAccountKey, AccountNetwork>): RpcAccountKey? =
+        configs.configured.firstOrNull { states.getValue(it.key).hasCredits && networks.getValue(it.key) == AccountNetwork.MAINNET }?.key
 
     /** The first configured account that has credits, whatever is known of its network: where a restart assumes the last message left capture. */
-    fun withCredits(configs: RpcAccountConfigs, states: Map<RpcAccountName, RpcAccountState>): RpcAccountName? =
-        configs.configured.firstOrNull { states.getValue(it.name).hasCredits }?.name
+    fun withCredits(configs: RpcAccountConfigs, states: Map<RpcAccountKey, RpcAccountState>): RpcAccountKey? =
+        configs.configured.firstOrNull { states.getValue(it.key).hasCredits }?.key
+
+    /** The first account after [key] in position order that has credits, whatever is known of its network; null when [key] is not an account. */
+    fun withCreditsAfter(configs: RpcAccountConfigs, states: Map<RpcAccountKey, RpcAccountState>, key: RpcAccountKey): RpcAccountKey? =
+        configs.configured.dropWhile { it.key != key }.drop(1).firstOrNull { states.getValue(it.key).hasCredits }?.key
 
     /**
      * [state] after a balance read at [now]. A read of zero credits marks the account out of credits (keeping the time it first ran out);

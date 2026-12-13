@@ -1,5 +1,6 @@
 import {
   Alert,
+  Anchor,
   Button,
   Code,
   Group,
@@ -11,8 +12,14 @@ import {
   ThemeIcon,
 } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../../api/client';
-import { useAddressCheck, useSolanaCheck, useSolanaStatus } from '../../api/queries';
+import {
+  useAddressCheck,
+  useSolanaAccounts,
+  useSolanaCheck,
+  useSolanaStatus,
+} from '../../api/queries';
 import type { AddressCheck, SolanaCheck } from '../../api/types';
 import { ShortId, Timestamp } from '../../components/DisplayValues';
 import { IconCheck, IconInfo, IconSatellite, IconX } from '../../components/Icons';
@@ -23,7 +30,9 @@ import { ProviderErrorState } from '../../components/StateViews';
 import { StatusChip } from '../../components/StatusChip';
 import { isSolanaAddress } from '../../lib/base58';
 import { formatCount, formatSlot } from '../../lib/format';
-import { RpcAccountsSection } from './RpcAccountsSection';
+import { paths } from '../../paths';
+import { CreditsHoldAlert } from './RpcCreditsHold';
+import { activeAccount } from './rpcAccounts';
 import {
   clusterLabel,
   isKnownOutcome,
@@ -39,13 +48,46 @@ const CACHE_NOTE = 'Results are cached for 30 s so repeated clicks do not spend 
 
 function NotConfiguredHelp() {
   return (
-    <Alert color="gray" variant="light" title="No Solana RPC configured" icon={<IconSatellite />}>
+    <Alert color="gray" variant="light" title="No RPC account yet" icon={<IconSatellite />}>
       <Text size="sm">
-        The connectivity panel is optional. To enable it, set the <Code>SOLANA_RPC_URL</Code>{' '}
-        environment variable for the backend process and restart it. The URL is treated as a secret:
-        the console never asks for it and only ever shows the host.
+        The connectivity panel checks the RPC account in use. Add a Helius account on the{' '}
+        <Anchor component={Link} to={paths.accounts} inherit>
+          Accounts page
+        </Anchor>{' '}
+        to enable it.
       </Text>
     </Alert>
+  );
+}
+
+/** Where the accounts are kept now: a line on which one takes the requests, and the way to the Accounts page. */
+function AccountsLink() {
+  const accounts = useSolanaAccounts();
+  const data = accounts.data;
+  const active = data ? activeAccount(data) : null;
+  const count = data?.accounts.length ?? 0;
+  const summary = !data
+    ? null
+    : count === 0
+      ? 'No RPC account yet.'
+      : `${formatCount(count)} ${count === 1 ? 'account' : 'accounts'}; ${
+          active ? `requests go to ${active.projectName}.` : 'none can take requests now.'
+        }`;
+  return (
+    <Section
+      title="RPC accounts"
+      hint="The Helius accounts, their credits and the order the bot uses them in are kept on the Accounts page."
+    >
+      <Stack gap="sm">
+        {data && <CreditsHoldAlert data={data} />}
+        <Group justify="space-between" gap="sm" wrap="wrap">
+          {summary && <Text size="sm">{summary}</Text>}
+          <Anchor component={Link} to={paths.accounts} size="sm">
+            Open the Accounts page
+          </Anchor>
+        </Group>
+      </Stack>
+    </Section>
   );
 }
 
@@ -262,10 +304,10 @@ export function SolanaPage() {
     <>
       <PageHeader
         title="Solana"
-        description="The RPC accounts and their credits, and read-only connectivity checks. Nothing here signs or sends a transaction; checks run only when you click."
+        description="Read-only connectivity checks of the RPC account in use. Nothing here signs or sends a transaction; checks run only when you click."
       />
       <Stack gap="lg">
-        <RpcAccountsSection />
+        <AccountsLink />
         <QueryView
           query={status}
           loadingLabel="Loading Solana status…"

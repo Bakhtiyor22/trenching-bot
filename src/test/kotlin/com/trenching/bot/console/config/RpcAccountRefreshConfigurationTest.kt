@@ -2,11 +2,16 @@ package com.trenching.bot.console.config
 
 import com.trenching.bot.apiusage.ApiUsageRecorder
 import com.trenching.bot.config.SimulationClock
+import com.trenching.bot.console.solana.accounts.InMemoryRpcAccountSettingsRows
 import com.trenching.bot.console.solana.accounts.InMemoryRpcAccountStore
+import com.trenching.bot.console.solana.accounts.TestCredentialCipher
+import com.trenching.bot.console.solana.accounts.application.RpcAccountImport
+import com.trenching.bot.console.solana.accounts.application.RpcAccountSettingsLoader
+import com.trenching.bot.console.solana.accounts.application.RpcAccountSettingsTransaction
+import com.trenching.bot.console.solana.accounts.application.RpcAccountSettingsRows
 import com.trenching.bot.console.solana.accounts.RpcAccountTestData
 import com.trenching.bot.console.solana.accounts.application.RpcAccountDirectory
 import com.trenching.bot.console.solana.accounts.application.RpcAccountRefresh
-import com.trenching.bot.console.solana.accounts.application.RpcAccountStore
 import com.trenching.bot.console.solana.accounts.infrastructure.schedule.RpcAccountRefreshScheduler
 import java.time.Clock
 import kotlin.test.assertEquals
@@ -21,16 +26,22 @@ import tools.jackson.databind.json.JsonMapper
  * The directory, which the probe and every capture read, exists whatever the profile.
  */
 class RpcAccountRefreshConfigurationTest {
+    private val states = InMemoryRpcAccountStore()
     private val runner = ApplicationContextRunner()
-        .withUserConfiguration(RpcAccountsConfiguration::class.java, RpcAccountRefreshConfiguration::class.java)
+        .withUserConfiguration(RpcAccountsConfiguration::class.java, RpcAccountSettingsConfiguration::class.java, RpcAccountRefreshConfiguration::class.java)
         .withBean(SimulationClock.NAME, Clock::class.java, { Clock.systemUTC() })
-        .withBean(RpcAccountStore::class.java, { InMemoryRpcAccountStore() })
+        .withBean(InMemoryRpcAccountStore::class.java, { states })
+        .withBean(RpcAccountSettingsRows::class.java, { InMemoryRpcAccountSettingsRows() })
+        .withBean(RpcAccountSettingsTransaction::class.java)
+        .withBean(RpcAccountImport::class.java)
+        .withBean(RpcAccountSettingsLoader::class.java)
         .withBean(ApiUsageRecorder::class.java, { ApiUsageRecorder.NONE })
         .withBean(JsonMapper::class.java, { JsonMapper.builder().build() })
         .withPropertyValues(
-            "trenching.solana.rpc-url=${RpcAccountTestData.PRIMARY_URL}",
-            "trenching.solana.backup-rpc-url=${RpcAccountTestData.BACKUP_URL}",
-            "trenching.solana.usage.primary-project-id=${RpcAccountTestData.PRIMARY_PROJECT}",
+            "trenching.secrets.key=${TestCredentialCipher.KEY_BASE64}",
+            "trenching.solana.import.primary-rpc-url=${RpcAccountTestData.PRIMARY_URL}",
+            "trenching.solana.import.backup-rpc-url=${RpcAccountTestData.BACKUP_URL}",
+            "trenching.solana.import.primary-project-id=${RpcAccountTestData.PRIMARY_PROJECT}",
         )
 
     @Test

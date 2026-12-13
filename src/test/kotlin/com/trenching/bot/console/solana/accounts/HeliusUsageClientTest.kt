@@ -17,8 +17,8 @@ import com.trenching.bot.console.solana.accounts.domain.BalanceProblem
 import com.trenching.bot.console.solana.accounts.domain.BalanceRead
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountBalance
 import com.trenching.bot.console.solana.accounts.domain.RpcAccountConfigs
-import com.trenching.bot.console.solana.accounts.domain.RpcAccountName
-import com.trenching.bot.console.solana.accounts.infrastructure.helius.HeliusApiKeys
+import com.trenching.bot.console.solana.accounts.domain.RpcAccountKey
+import com.trenching.bot.console.solana.accounts.domain.HeliusApiKeys
 import com.trenching.bot.console.solana.accounts.infrastructure.helius.HeliusUsageClient
 import com.trenching.bot.notification.LogCapture
 import java.net.InetAddress
@@ -66,12 +66,12 @@ class HeliusUsageClientTest {
     @AfterEach
     fun stop() = server.stop(0)
 
-    private fun client(configs: RpcAccountConfigs = RpcAccountTestData.both(), readTimeout: Duration = Duration.ofSeconds(5), base: String = baseUrl) =
-        HeliusUsageClient(configs, base, SolanaRestClients.create(Duration.ofSeconds(5), readTimeout), SolanaRpcTestData.mapper) { calls += it }
+    private fun client(readTimeout: Duration = Duration.ofSeconds(5), base: String = baseUrl) =
+        HeliusUsageClient(base, SolanaRestClients.create(Duration.ofSeconds(5), readTimeout), SolanaRpcTestData.mapper) { calls += it }
 
     @Test
     fun `reads the documented usage answer into whole credits, with the key only in the header`() {
-        val read = client().read(RpcAccountName.PRIMARY)
+        val read = client().read(RpcAccountTestData.primary())
 
         assertEquals(
             BalanceRead.Read(RpcAccountBalance(750_000, 250_000, 1_000_000, LocalDate.parse("2026-12-05"), "Free")),
@@ -86,17 +86,25 @@ class HeliusUsageClientTest {
 
     @Test
     fun `the backup is read with its own project id and key`() {
-        client().read(RpcAccountName.BACKUP)
+        client().read(RpcAccountTestData.backup())
 
         assertEquals("/v0/admin/projects/${RpcAccountTestData.BACKUP_PROJECT}/usage", requests.single().path)
         assertEquals(BACKUP_KEY, requests.single().apiKeyHeader)
     }
 
     @Test
+    fun `a third account is read with its own project id and key, whatever the slots before it hold`() {
+        client().read(RpcAccountTestData.third())
+
+        assertEquals("/v0/admin/projects/${RpcAccountTestData.THIRD_PROJECT}/usage", requests.single().path)
+        assertEquals(RpcAccountTestData.THIRD_KEY, requests.single().apiKeyHeader)
+    }
+
+    @Test
     fun `fractions are floored and no double is involved`() {
         body = usage(remaining = "12345.99", used = "987654321.5", limit = "1000000000.0")
 
-        val balance = assertIs<BalanceRead.Read>(client().read(RpcAccountName.PRIMARY)).balance
+        val balance = assertIs<BalanceRead.Read>(client().read(RpcAccountTestData.primary())).balance
 
         assertEquals(listOf(12_345L, 987_654_321L, 1_000_000_000L), listOf(balance.creditsRemaining, balance.creditsUsed, balance.creditsLimit))
     }
@@ -105,7 +113,7 @@ class HeliusUsageClientTest {
     fun `a billing cycle of null and extra fields do not matter, and a missing plan reads as unknown`() {
         body = """{"creditsRemaining":5,"creditsUsed":0,"creditCycle":{"start":"2026-11-05","end":"2026-12-05"},"subscriptionDetails":{"billingCycle":null,"creditsLimit":10},"extra":1}"""
 
-        val balance = assertIs<BalanceRead.Read>(client().read(RpcAccountName.PRIMARY)).balance
+        val balance = assertIs<BalanceRead.Read>(client().read(RpcAccountTestData.primary())).balance
 
         assertEquals("unknown", balance.plan)
     }
@@ -116,7 +124,7 @@ class HeliusUsageClientTest {
         status = code
         body = """{"error":"nope"}"""
 
-        assertEquals(BalanceRead.Unavailable(problem), client().read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(problem), client().read(RpcAccountTestData.primary()))
     }
 
     @ParameterizedTest
@@ -131,28 +139,28 @@ class HeliusUsageClientTest {
     fun `a body that cannot be read is malformed`(text: String) {
         body = text
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountTestData.primary()))
     }
 
     @Test
     fun `an empty body on a good status is malformed`() {
         body = ""
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountTestData.primary()))
     }
 
     @Test
     fun `a limit of zero is a readable balance`() {
         body = usage(remaining = "0", used = "0", limit = "0")
 
-        assertEquals(0L, assertIs<BalanceRead.Read>(client().read(RpcAccountName.PRIMARY)).balance.creditsLimit)
+        assertEquals(0L, assertIs<BalanceRead.Read>(client().read(RpcAccountTestData.primary())).balance.creditsLimit)
     }
 
     @Test
     fun `an account with no project id sends no request`() {
-        val configs = RpcAccountConfigs(listOf(RpcAccountTestData.primary(projectId = null)))
+        val account = RpcAccountTestData.primary(projectId = null)
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.NO_PROJECT_ID), client(configs).read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.NO_PROJECT_ID), client().read(account))
         assertEquals(0, requests.size)
         assertEquals(0, calls.size)
     }
@@ -160,9 +168,9 @@ class HeliusUsageClientTest {
     @ParameterizedTest
     @CsvSource("https://rpc.example.test/", "https://rpc.example.test/?foo=bar", "https://rpc.example.test/?api-key=", "https://rpc.example.test/?apikey=abc")
     fun `an rpc url without an api-key sends no request`(url: String) {
-        val configs = RpcAccountConfigs(listOf(RpcAccountTestData.primary(url = url)))
+        val account = RpcAccountTestData.primary(url = url)
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.NO_API_KEY), client(configs).read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.NO_API_KEY), client().read(account))
         assertEquals(0, requests.size)
     }
 
@@ -176,7 +184,7 @@ class HeliusUsageClientTest {
     fun `a read that times out is unavailable and neither the answer nor the log holds a key or project id`() {
         hang = true
         LogCapture().use { logs ->
-            val read = client(readTimeout = Duration.ofMillis(300)).read(RpcAccountName.PRIMARY)
+            val read = client(readTimeout = Duration.ofMillis(300)).read(RpcAccountTestData.primary())
 
             assertEquals(BalanceRead.Unavailable(BalanceProblem.UNAVAILABLE), read)
             assertEquals(ApiCallOutcome.FAILED, calls.single().outcome)
@@ -189,19 +197,19 @@ class HeliusUsageClientTest {
     fun `a refused connection is unavailable`() {
         val closedPort = ServerSocket(0).use { it.localPort }
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.UNAVAILABLE), client(base = "http://127.0.0.1:$closedPort").read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.UNAVAILABLE), client(base = "http://127.0.0.1:$closedPort").read(RpcAccountTestData.primary()))
     }
 
     @Test
     fun `each request is recorded once as the admin API's project usage, by outcome`() {
-        client().read(RpcAccountName.PRIMARY)
+        client().read(RpcAccountTestData.primary())
         status = 429
-        client().read(RpcAccountName.PRIMARY)
+        client().read(RpcAccountTestData.primary())
         status = 401
-        client().read(RpcAccountName.PRIMARY)
+        client().read(RpcAccountTestData.primary())
         status = 200
         body = "not json"
-        client().read(RpcAccountName.PRIMARY)
+        client().read(RpcAccountTestData.primary())
 
         assertEquals(listOf(ApiCallOutcome.OK, ApiCallOutcome.RATE_LIMITED, ApiCallOutcome.FAILED, ApiCallOutcome.FAILED), calls.map { it.outcome })
         assertEquals(setOf(ApiProvider.HELIUS_ADMIN), calls.map { it.provider }.toSet())
@@ -211,7 +219,7 @@ class HeliusUsageClientTest {
 
     @Test
     fun `a base url with surrounding space is used trimmed`() {
-        val read = client(base = "  $baseUrl/ \n").read(RpcAccountName.PRIMARY)
+        val read = client(base = "  $baseUrl/ \n").read(RpcAccountTestData.primary())
 
         assertIs<BalanceRead.Read>(read)
         assertEquals("/v0/admin/projects/$PRIMARY_PROJECT/usage", requests.single().path)
@@ -221,7 +229,7 @@ class HeliusUsageClientTest {
     @Test
     fun `an address that cannot be built is unavailable, sends and records nothing, and logs neither key nor project id`() {
         LogCapture().use { logs ->
-            val read = client(base = "http://exa mple.test").read(RpcAccountName.PRIMARY)
+            val read = client(base = "http://exa mple.test").read(RpcAccountTestData.primary())
 
             assertEquals(BalanceRead.Unavailable(BalanceProblem.UNAVAILABLE), read)
             assertEquals(0, requests.size)
@@ -232,9 +240,9 @@ class HeliusUsageClientTest {
 
     @Test
     fun `an api key the JDK refuses in a header is unavailable, sends and records nothing, and is never logged`() {
-        val configs = RpcAccountConfigs(listOf(RpcAccountTestData.primary(url = "https://primary.example.test/?api-key=bad%01key-value")))
+        val account = RpcAccountTestData.primary(url = "https://primary.example.test/?api-key=bad%01key-value")
         LogCapture().use { logs ->
-            val read = client(configs).read(RpcAccountName.PRIMARY)
+            val read = client().read(account)
 
             assertEquals(BalanceRead.Unavailable(BalanceProblem.UNAVAILABLE), read)
             assertEquals(0, requests.size)
@@ -247,7 +255,7 @@ class HeliusUsageClientTest {
     fun `a body that is the JSON literal null is malformed and the request is recorded`() {
         body = "null"
 
-        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountName.PRIMARY))
+        assertEquals(BalanceRead.Unavailable(BalanceProblem.MALFORMED), client().read(RpcAccountTestData.primary()))
         assertEquals(listOf(ApiCallOutcome.FAILED), calls.map { it.outcome })
     }
 
@@ -255,14 +263,14 @@ class HeliusUsageClientTest {
     fun `prepaid credits are added to the plan's and floored once`() {
         body = """{"creditsRemaining":100.6,"prepaidCreditsRemaining":50.6,"creditsUsed":5,"creditCycle":{"end":"2026-12-05"},"subscriptionDetails":{"creditsLimit":1000,"plan":"Free"}}"""
 
-        assertEquals(151L, assertIs<BalanceRead.Read>(client().read(RpcAccountName.PRIMARY)).balance.creditsRemaining)
+        assertEquals(151L, assertIs<BalanceRead.Read>(client().read(RpcAccountTestData.primary())).balance.creditsRemaining)
     }
 
     @Test
     fun `absent prepaid credits count as zero`() {
         body = """{"creditsRemaining":100.6,"creditsUsed":5,"creditCycle":{"end":"2026-12-05"},"subscriptionDetails":{"creditsLimit":1000,"plan":"Free"}}"""
 
-        assertEquals(100L, assertIs<BalanceRead.Read>(client().read(RpcAccountName.PRIMARY)).balance.creditsRemaining)
+        assertEquals(100L, assertIs<BalanceRead.Read>(client().read(RpcAccountTestData.primary())).balance.creditsRemaining)
     }
 
     @Test

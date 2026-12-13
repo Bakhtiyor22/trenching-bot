@@ -11,7 +11,7 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * The state of one RPC account, `primary` or `backup`: at most two rows. It holds no endpoint, key or project id. The credits are the
+ * The state of one RPC account, `account-<id>`. It holds no endpoint, key or project id. The credits are the
  * last balance read and are all null until one succeeds.
  */
 @Entity

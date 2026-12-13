@@ -21,20 +21,21 @@ export function CreditsHoldAlert({ data, link = false }: { data: RpcAccounts; li
     >
       <Stack gap={6}>
         <Text size="sm">
-          No RPC account can take requests. A wallet or market capture cannot start, and the
-          automation keeps each buy at its step with no attempt charged. Capture goes on by itself
-          once an account has credits. An operation that was running when the credits ran out fails
-          that attempt, like any provider failure.
+          No RPC account can take requests: each one is out of credits or not usable. A wallet or
+          market capture cannot start, and the automation keeps each buy at its step with no attempt
+          charged. Capture goes on by itself once an account has credits. An operation that was
+          running when the credits ran out fails that attempt, like any provider failure.
         </Text>
         {awaitsNetworkCheck(data) && (
           <Text size="sm">
-            The backup has credits but is not used until it has been checked as Solana mainnet. That
-            check runs shortly after the backend starts and again at each balance check.
+            The next account has credits but is not used until it has been checked as Solana
+            mainnet. That check runs shortly after the backend starts and again at each balance
+            check.
           </Text>
         )}
         {link && (
-          <Anchor component={Link} to={paths.solana} size="sm">
-            See both accounts on the Solana page
+          <Anchor component={Link} to={paths.accounts} size="sm">
+            See the accounts
           </Anchor>
         )}
       </Stack>
